@@ -1,0 +1,28 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #0f172a;
+  --color-brand: #0b4f6c;
+  --color-brand-dark: #083b52;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+}
+
+html { -webkit-text-size-adjust: 100%; }
+body { background: #f6f8fa; color: var(--color-ink); }
+
+/* One clear focus ring everywhere, so the whole system can be used by keyboard alone (NFR-15). */
+:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; border-radius: 4px; }
+
+.field { display: block; width: 100%; border: 1px solid #94a3b8; border-radius: 0.5rem; background: #fff; padding: 0.625rem 0.75rem; font-size: 1rem; line-height: 1.5rem; }
+.field:focus { border-color: var(--color-brand); }
+.label { display: block; font-weight: 600; font-size: 0.9375rem; margin-bottom: 0.25rem; }
+.hint { color: #475569; font-size: 0.875rem; margin-top: 0.25rem; }
+.error { color: #b91c1c; font-size: 0.875rem; margin-top: 0.25rem; font-weight: 600; }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: 0.625rem 1.25rem; border-radius: 0.5rem; font-weight: 600; background: var(--color-brand); color: #fff; cursor: pointer; }
+.btn:hover { background: var(--color-brand-dark); }
+.btn:disabled { opacity: 0.6; cursor: default; }
+.btn-plain { background: #fff; color: var(--color-ink); border: 1px solid #94a3b8; }
+.btn-plain:hover { background: #f1f5f9; }
+.card { background: #fff; border: 1px solid #e2e8f0; border-radius: 0.75rem; padding: 1rem; }
+@media (min-width: 640px) { .card { padding: 1.5rem; } }
+.wrap-anywhere { overflow-wrap: anywhere; }

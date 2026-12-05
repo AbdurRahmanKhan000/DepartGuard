@@ -1,0 +1,45 @@
+{
+  "name": "departguard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DepartGuard: Overseas Job Fraud Guard. Increment 1: official licence data and agent check.",
+  "author": "Abdur Rahman Khan",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "db:migrate": "tsx scripts/migrate.ts",
+    "db:seed-demo": "tsx scripts/seed-demo.ts",
+    "admin:create": "tsx scripts/create-admin.ts",
+    "fixtures:make": "tsx scripts/make-fixtures.ts",
+    "test": "vitest run --project unit --project component",
+    "test:unit": "vitest run --project unit",
+    "test:component": "vitest run --project component",
+    "test:nfr": "vitest run --project nfr",
+    "test:system": "playwright test",
+    "test:all": "npm run test && npm run test:nfr && npm run test:system"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "cheerio": "^1.2.0",
+    "next": "^16.5.0",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

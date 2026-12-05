@@ -1,0 +1,22 @@
+import { getDb } from "@/data/db";
+import { listDistricts } from "@/services/accountService";
+import { OfferChecker } from "@/components/OfferChecker";
+import { currentAccount } from "@/web/session";
+
+export const dynamic = "force-dynamic";
+
+export default async function HomePage({ searchParams }: { searchParams: Promise<{ welcome?: string }> }) {
+  const [districts, account, params] = await Promise.all([listDistricts(await getDb()), currentAccount(), searchParams]);
+  return (
+    <div>
+      {params.welcome && account && (
+        <p role="status" className="mb-4 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-emerald-900">Your account has been created and you are signed in as {account.signInName}.</p>
+      )}
+      <h1 className="text-2xl font-bold sm:text-3xl">Check an overseas job offer</h1>
+      <p className="mt-2 max-w-3xl text-slate-700">
+        Enter what you know about the offer. DepartGuard looks the agent up in the Bureau of Emigration&apos;s list of licensed overseas employment promoters and tells you what it finds. You do not need an account.
+      </p>
+      <OfferChecker districts={districts.map((d) => ({ name: d.name, province: d.province }))} defaultDistrict={account?.districtName ?? ""} />
+    </div>
+  );
+}
