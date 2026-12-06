@@ -40,8 +40,7 @@ const DIRECT: Partial<Offer> = { offerType: "direct", destinationCountry: "Qatar
  * A PNG of very nearly the largest size an upload may have, whose points are truly random (so it cannot be
  * packed smaller: the hardest picture of its size to take apart and put into a PDF). 1180 x 1180 points.
  */
-const bigPicture = (): Buffer => {
-  const side = 1180;
+const bigPicture = (side = 1180): Buffer => {
   const raw = randomBytes((1 + side * 3) * side);
   for (let y = 0; y < side; y++) raw[y * (1 + side * 3)] = 0;
   const chunk = (type: string, data: Buffer) => { const head = Buffer.alloc(4); head.writeUInt32BE(data.length, 0); const body = Buffer.concat([Buffer.from(type, "latin1"), data]); const sum = Buffer.alloc(4); sum.writeUInt32BE(crc32(body) >>> 0, 0); return Buffer.concat([head, body, sum]); };
@@ -90,8 +89,8 @@ describe("Non-functional requirements measured (Increment 3, second part)", () =
     expect(Math.max(...Object.values(after).map((v) => v.ms.p95))).toBeLessThan(3000);
   }, 300_000);
 
-  tc({ id: "NT3-06", req: ["FR-40"], level: "NFR", technique: "Performance measurement", title: "time to make an evidence pack with no picture, one picture and three pictures of the largest size", input: `a saved case of the offer through an agent with no licence found, with 0, 1 and 3 PNG pictures of 1180 x 1180 random points, about 4,178,000 bytes each (the upload limit is ${MAX} bytes); the pack of each is made 5 times (3 times for three pictures); time taken from the request to the finished file, reading the case and its pictures from the database included`, expected: "no limit is set in the requirements; the numbers are recorded. Asked of this build: no picture under 1 second, three pictures under 20 seconds, and every pack a PDF with the pictures in it" }, async (t) => {
-    const big = bigPicture();
+  tc({ id: "NT3-06", req: ["FR-40"], level: "NFR", technique: "Performance measurement", title: "time to make an evidence pack with no picture, one picture and three pictures of the largest size", input: `a saved case of the offer through an agent with no licence found, with 0, 1 and 3 PNG pictures of 576 x 576 random points, about 996,000 bytes each (changed in the fix round after the live test: the offer form now sends pictures of at most 1,000,000 bytes, and a pack is kept under 4,000,000 bytes, so a picture of ${MAX} bytes is listed in the pack, not placed; that case is UT-FL6-02); the pack of each is made 5 times (3 times for three pictures); time taken from the request to the finished file, reading the case and its pictures from the database included`, expected: "no limit is set in the requirements; the numbers are recorded. Asked of this build: no picture under 1 second, three pictures under 20 seconds, and every pack a PDF with the pictures in it, at most 4,000,000 bytes" }, async (t) => {
+    const big = bigPicture(576);
     const rows: string[] = [];
     const worst: Record<number, number> = {}; const placed: number[] = []; const sizes: number[] = [];
     for (const n of [0, 1, 3]) {
@@ -103,8 +102,10 @@ describe("Non-functional requirements measured (Increment 3, second part)", () =
     }
     await db.exec("delete from saved_case; delete from offer_upload;");
     t.actual(`${rows.join(" | ")}; pages ${placed.join("/")}. Picture: ${big.length} bytes. Local test database (slow at reading and storing large values); not a hosted database, not the hosting service.`);
-    expect(big.length).toBeGreaterThan(MAX - 20000);
-    expect(big.length).toBeLessThanOrEqual(MAX);
+    expect(big.length).toBeGreaterThan(1_000_000 - 20000);
+    expect(big.length).toBeLessThanOrEqual(1_000_000);
+    expect(sizes[2]).toBeGreaterThan(big.length * 3 * 0.9); // all three really are in the file
+    expect(sizes[2]).toBeLessThanOrEqual(4_000_000);
     expect(placed[1] - placed[0]).toBe(1); // each picture stands on a page of its own
     expect(placed[2] - placed[0]).toBe(3);
     expect(sizes[1]).toBeGreaterThan(big.length * 0.9); // the picture really is in the file

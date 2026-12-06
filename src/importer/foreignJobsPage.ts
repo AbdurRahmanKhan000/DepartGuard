@@ -8,6 +8,7 @@
  * PAGE LAYOUT below, so a change the Bureau makes to its page is corrected in one place.
  */
 import * as cheerio from "cheerio";
+import { readStatedTotal } from "./statedTotal";
 import type { AnyNode } from "domhandler";
 import { parseBureauDate } from "@/domain/dates";
 import { clean } from "@/domain/text";
@@ -154,7 +155,7 @@ export const foreignJobsPageReader: ForeignJobsReader = {
         if ("reason" in out) rejected.push(out);
         else rows.push(out);
       });
-      return { recognised: true, rows, rejected };
+      return { recognised: true, rows, rejected, statedTotal: readStatedTotal($, "records") };
     } catch {
       return { recognised: false, reason: "The file could not be read as a web page." };
     }

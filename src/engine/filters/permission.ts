@@ -10,6 +10,7 @@ import { formatLicenceNumber } from "@/domain/licenceNumber";
 import { nameCloseness } from "@/domain/similarity";
 import { containsWords, normaliseCity, normaliseName } from "@/domain/text";
 import type { ForeignJob, Licence } from "@/domain/types";
+import { holdsText, notComplete } from "../coverage";
 import type { CheckContext, CheckFilter, Finding } from "../types";
 
 /** "4768808", "No. 4768808" or "4768 808" give "4768808"; anything that is not 4 to 12 digits gives null. */
@@ -82,6 +83,17 @@ export const permissionFilter: CheckFilter = {
       return;
     }
     const lines = await ctx.data.permissionLines(number);
+    if (lines.length === 0 && notComplete(source.coverage)) {
+      // Fix round, problem 2: the stored jobs list is not the whole list, so "not found" proves nothing.
+      push({
+        code: "permission.not_confirmed", requirement: "FR-21", kind: "attention",
+        basis: `${basis}, of which only a part is stored`,
+        title: "This permission number could not be confirmed",
+        detail: `Permission number ${number} is not among the job lines this system holds. ${holdsText("foreign_jobs", source.coverage)}, so a permission that is not among them may still exist. Check that the number was copied correctly, ask the agent to show the permission itself, and check it with the Bureau or at a Protector of Emigrants office.`,
+        facts: [{ label: "Permission number", entered, official: "not among the stored job lines" }],
+      });
+      return;
+    }
     if (lines.length === 0) {
       push({
         code: "permission.not_found", requirement: "FR-21", kind: "attention", basis,

@@ -8,8 +8,13 @@
  *
  * A finding says what words were found and why such wording is a warning sign. It says nothing about
  * who wrote the words (NFR-20).
+ *
+ * Fix round after the live test: the stored word rules (other spellings, number words, denial words)
+ * come with the stored settings of the check. A phrase that the offer itself denies ("there is no visa
+ * guarantee") is not a warning sign: it raises no flag and carries no points. It is named in the plain
+ * statement that no warning phrase was found, so the worker can see that the words were read.
  */
-import { findPhrases, wordTokens, type PhraseCategory } from "@/domain/wording";
+import { examineWording, wordTokens, wordingSettingsFrom, type PhraseCategory, type WordRuleData } from "@/domain/wording";
 import type { CheckFilter, Finding } from "../types";
 
 const TITLES: Record<PhraseCategory, string> = {
@@ -35,12 +40,22 @@ export const wordingFilter: CheckFilter = {
       return;
     }
     const basis = `Stored list of warning phrases of this system (${phrases.length} phrases)`;
-    const matches = findPhrases(text, phrases);
+    const stored = (await ctx.data.verdictSettings()) as WordRuleData;
+    const { found: matches, denied } = examineWording(text, phrases, wordingSettingsFrom(stored));
+    if (denied.length > 0) {
+      const unique = [...new Set(denied.map((d) => `"${d.quote}"`))];
+      const quotes = unique.join(", ");
+      push({
+        code: "wording.denied", requirement: "FR-39", kind: "information", basis,
+        title: `Words of the offer: ${unique.length === 1 ? "a warning phrase is in the words, but the offer says no to it" : "warning phrases are in the words, but the offer says no to them"}`,
+        detail: `The offer has the words ${quotes}, but the words next to ${unique.length === 1 ? "this phrase" : "these phrases"} say that it is not offered (words such as "no", "not" or "nahi"). So ${unique.length === 1 ? "it is" : "they are"} not counted as a warning sign, and no points are given. Read the sentence yourself to make sure that is what it means.`,
+      });
+    }
     if (matches.length === 0) {
       push({
         code: "wording.none_found", requirement: "FR-39", kind: "information", basis,
         title: "Words of the offer: none of the stored warning phrases was found",
-        detail: `The words of the offer were compared with the ${phrases.length} stored warning phrases, and none of them is in the words. This says only that these phrases were not found. Read the offer with care all the same.`,
+        detail: `The words of the offer were compared with the ${phrases.length} stored warning phrases, and none of them is in the words${denied.length > 0 ? " as a promise or a demand" : ""}. This says only that these phrases were not found. Read the offer with care all the same.`,
       });
       return;
     }

@@ -331,15 +331,17 @@ ptc({ id: "AT-11", req: ["FR-11"], level: "Release", technique: "Use-case / scen
   expect(r.codes.filter((c) => !/^(permission|money|wording)\./.test(c))).toEqual(["number.found", "status.valid", "compare.name.matches", "compare.phone.matches", "compare.city.matches"]);
 });
 
-ptc({ id: "AT-12", req: ["FR-12"], level: "Release", technique: "Equivalence partitioning", title: "find a licence by its exact number", input: `"9002 / LHR"; "  9002/ lhr "; "9999/LHR" (not stored)`, expected: `Eastfield Beacon Manpower Bureau found both times; third: "No licence found with this number"` }, async ({ page, t }) => {
+ptc({ id: "AT-12", req: ["FR-12"], level: "Release", technique: "Equivalence partitioning", title: "find a licence by its exact number", input: `"9002 / LHR"; "  9002/ lhr "; "9999/LHR" (not stored)`, expected: `Eastfield Beacon Manpower Bureau found both times; third: one finding "No licence was found for this agent" that names the number searched, and no second finding about the number (fix round after the live test, problem 5d)` }, async ({ page, t }) => {
   const a = await check(page, { licenceNumber: "9002 / LHR" });
   await expect(finding(page, "number.found")).toContainText("Eastfield Beacon Manpower Bureau");
   const b = await check(page, { licenceNumber: "  9002/ lhr " });
   await expect(finding(page, "number.found")).toContainText("Eastfield Beacon Manpower Bureau");
   const c = await check(page, { licenceNumber: "9999/LHR" });
-  await expect(finding(page, "number.not_found")).toContainText("No licence found with this number");
+  await expect(finding(page, "agent.no_licence")).toContainText("No licence was found for this agent");
+  await expect(finding(page, "agent.no_licence")).toContainText(`"9999/LHR"`);
+  await expect(finding(page, "number.not_found")).toHaveCount(0);
   await shot(page, "15-no-licence-found-with-this-number");
-  t.actual(`exact: ${a.codes[0]}; spaces and small letters: ${b.codes[0]}; not stored: "${(await finding(page, "number.not_found").locator("p").first().innerText()).replace(/\s+/g, " ")}"`);
+  t.actual(`exact: ${a.codes[0]}; spaces and small letters: ${b.codes[0]}; not stored: findings ${c.codes.join(", ")}: "${(await finding(page, "agent.no_licence").innerText()).replace(/\s+/g, " ").slice(0, 260)}"`);
 });
 
 ptc({ id: "AT-13", req: ["FR-13"], level: "Release", technique: "Equivalence partitioning", title: "closest licensed matches", input: `no licence number; name "Eastfield Beacon Manpower Bureao" (one letter changed); city Lahore`, expected: "Eastfield Beacon Manpower Bureau (9002 / LHR) is first in the list of closest matches" }, async ({ page, t }) => {

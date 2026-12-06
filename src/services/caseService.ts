@@ -18,7 +18,7 @@ import type { Offer } from "@/domain/types";
 import { runCheck, type CheckResult, type OfficialData, type VerdictLevel } from "@/engine";
 import { AccessRefused, can, requireAccess, type Actor } from "./access";
 import type { Account } from "./accountService";
-import { buildEvidencePack, NO_PACK, packFileName, type PackPicture } from "@/evidence/pack";
+import { buildEvidencePack, NO_PACK, PACK_DEFAULTS, packFileName, type PackPicture } from "@/evidence/pack";
 import { checkOffer, officialDataForCheck } from "./checkService";
 import { attachedUploads, attachUploadsToCase, getUpload, MAX_UPLOADS_PER_CHECK, removeExpiredUploads, type UploadOwner } from "./uploadService";
 
@@ -205,7 +205,7 @@ export async function packForCheck(db: Db, actor: Actor, offer: Offer, owner: Up
     const p = await getUpload(db, owner, id, now); // the owner's own, and not past its keeping time; anything else is left out
     if (p) pictures.push({ kind: p.kind, bytes: p.bytes });
   }
-  return { ok: true, bytes: await buildEvidencePack({ result, pictures, madeAt: now }), fileName: packFileName(result.checkedOn) };
+  return { ok: true, bytes: await buildEvidencePack({ result, pictures, madeAt: now, maxBytes: (await getNumberSettings(db, PACK_DEFAULTS))["pack.max_bytes"] }), fileName: packFileName(result.checkedOn) };
 }
 
 /** The pack of one's own saved case, from the stored result and the stored pictures. null when the case is not this account's. */
@@ -214,5 +214,5 @@ export async function packForCase(db: Db, actor: Actor, account: Account | null,
   const stored = await getCase(db, actor, account, caseId);
   if (!stored || !account) return null;
   const pictures = await casePictureBytes(db, account, caseId);
-  return { ok: true, bytes: await buildEvidencePack({ result: stored.result, pictures: pictures.map((p) => ({ kind: p.kind, bytes: p.bytes })), madeAt: now, savedAt: stored.savedAt }), fileName: packFileName(stored.checkDate) };
+  return { ok: true, bytes: await buildEvidencePack({ result: stored.result, pictures: pictures.map((p) => ({ kind: p.kind, bytes: p.bytes })), madeAt: now, savedAt: stored.savedAt, maxBytes: (await getNumberSettings(db, PACK_DEFAULTS))["pack.max_bytes"] }), fileName: packFileName(stored.checkDate) };
 }

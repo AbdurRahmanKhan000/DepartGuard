@@ -224,7 +224,7 @@ ptc({ id: "AT3-07", req: ["FR-36", "FR-35", "FR-34"], level: "Release", techniqu
   const marked = await marks(page);
   const src = await page.getByTestId("upload-item").locator("img").getAttribute("src");
   const before = (await page.request.get(src!)).status();
-  await page.getByRole("button", { name: /Remove/ }).click();
+  await page.getByTestId("upload-item").getByRole("button", { name: /Remove/ }).click(); // narrowed in the fix round: the new list "Your stored pictures" has Remove buttons too
   await expect(page.getByTestId("upload-item")).toHaveCount(0);
   const after = (await page.request.get(src!)).status();
   const valuesAfter = await formValues(page);
@@ -290,20 +290,26 @@ ptc({ id: "ST-15", req: ["NFR-13", "NFR-12", "FR-34"], level: "System", techniqu
     await ask("signed-in admin", async (p) => { await signIn(p, E2E.admin); }),
   ];
   const changed = (await page.request.get(src.slice(0, -1) + (src.endsWith("A") ? "B" : "A"))).status();
-  const list = (await page.request.get("/api/offer-upload")).status();
+  // Changed in the fix round after the live test (problem 1): the list address now gives the asker's OWN unsaved pictures, so that they can be removed; before, it gave 405.
+  const listOf = async (p: Page) => { const r = await p.request.get("/api/offer-upload"); const j = (await r.json()) as { uploads: { publicId: string }[] }; return `${r.status()}:${j.uploads.map((u) => (src.endsWith(u.publicId) ? "A's" : "other")).join(",") || "none"}`; };
+  const list = await listOf(page);
+  const strangerCtx = await browser.newContext({ baseURL: new URL(page.url()).origin });
+  const strangerList = await listOf(await strangerCtx.newPage());
+  await strangerCtx.close();
   await signIn(page, E2E.admin);
   const adminUploads = (await page.request.get("/admin/uploads")).status();
   const stillNot = (await page.request.get(src)).status(); // the same browser, now signed in as the admin, still holds A's cookie: the picture is A's browser's, so it is given
   const menu = await page.locator("header nav a").allInnerTexts();
   await signOut(page);
-  t.actual(`${got.join(" | ")} | changed address: ${changed} | list address: ${list} | /admin/uploads: ${adminUploads} | admin's menu: ${menu.join(", ")} | (browser A itself after signing in as the admin: ${stillNot})`);
+  t.actual(`${got.join(" | ")} | changed address: ${changed} | list address: A gets ${list}, a browser with no cookies gets ${strangerList} | /admin/uploads: ${adminUploads} | admin's menu: ${menu.join(", ")} | (browser A itself after signing in as the admin: ${stillNot})`);
   expect(mine.status()).toBe(200);
   expect(headers["content-type"]).toBe("image/png");
   expect(headers["cache-control"]).toMatch(/private/);
   expect(headers["cache-control"]).toMatch(/no-store/);
   expect(headers["x-content-type-options"]).toBe("nosniff");
   expect(statuses).toEqual([404, 404, 404, 404]);
-  expect([changed, list, adminUploads]).toEqual([404, 405, 404]);
+  expect([changed, adminUploads]).toEqual([404, 404]);
+  expect([list, strangerList]).toEqual(["200:A's", "200:none"]);
   expect(menu.some((m) => /picture/i.test(m) && !/Picture reading/.test(m))).toBe(false);
   // "My cases" (added with saved cases) is the signed-in person's own list, also for an admin; it is not a list of other people's cases.
   expect(menu.some((m) => m.trim() !== "My cases" && /uploads? of|workers'|cases/i.test(m))).toBe(false);

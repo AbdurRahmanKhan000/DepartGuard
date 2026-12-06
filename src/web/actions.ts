@@ -52,7 +52,7 @@ export async function checkOfferAction(_prev: CheckState, form: FormData): Promi
 
 // FR-08 ----------------------------------------------------------------------------
 
-export type SignUpState = { values: { signInName: string; districtId: string }; errors: { signInName?: string; password?: string; district?: string } };
+export type SignUpState = { values: { signInName: string; districtId: string }; errors: { signInName?: string; password?: string; district?: string }; /** grows by one with every answer, so that the form can show the kept values again and knows which answer an error belongs to */ round?: number };
 
 export async function signUpAction(_prev: SignUpState, form: FormData): Promise<SignUpState> {
   const signInName = text(form, "signInName");
@@ -60,7 +60,8 @@ export async function signUpAction(_prev: SignUpState, form: FormData): Promise<
   const districtId = text(form, "districtId");
   const db = await getDb();
   const res = await createAccount(db, { signInName, password, districtId: /^\d+$/.test(districtId) ? Number(districtId) : null });
-  if (!res.ok) return { values: { signInName, districtId }, errors: res.errors };
+  // The sign-in name and the district are given back so that they stay in the form; the password never is.
+  if (!res.ok) return { values: { signInName, districtId }, errors: res.errors, round: (_prev.round ?? 0) + 1 };
   const session = await signIn(db, signInName, password);
   if (session.ok) await setSessionCookie(session.token, session.expiresAt);
   redirect("/?welcome=1");
@@ -68,16 +69,17 @@ export async function signUpAction(_prev: SignUpState, form: FormData): Promise<
 
 // FR-09 ----------------------------------------------------------------------------
 
-export type SignInState = { signInName: string; message: string | null };
+export type SignInState = { signInName: string; message: string | null; round?: number };
 
 export async function signInAction(_prev: SignInState, form: FormData): Promise<SignInState> {
   const signInName = text(form, "signInName");
   const res = await signIn(await getDb(), signInName, text(form, "password"));
-  if (!res.ok) return { signInName, message: res.message };
+  if (!res.ok) return { signInName, message: res.message, round: (_prev.round ?? 0) + 1 };
   await setSessionCookie(res.token, res.expiresAt);
   redirect("/");
 }
 
+/** Kept for a page that was loaded before this change; the header now posts a plain form to /api/sign-out. */
 export async function signOutAction(): Promise<void> {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   await signOut(await getDb(), token);

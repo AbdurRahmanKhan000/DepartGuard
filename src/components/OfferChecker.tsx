@@ -2,6 +2,7 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { UPLOAD_KINDS, UPLOAD_KIND_LABELS, type UploadKind } from "@/domain/image";
 import { PAYMENT_ROUTES } from "@/domain/types";
+import { applyRead, readMessage } from "@/reader/apply";
 import { OFFER_FORM_FIELDS, type OfferFormInput } from "@/services/offerForm";
 import type { AttachedUpload } from "@/services/uploadService";
 import { checkOfferAction, type CheckState } from "@/web/actions";
@@ -17,29 +18,44 @@ const MANUAL = "Fill in the form yourself. What you have typed is still there.";
 /** What the form holds between two answers of the server: values put in from a picture, and the pictures that go with the check. */
 type Draft = { base: CheckState; values: OfferFormInput; uploads: AttachedUpload[]; readFields: string[]; round: number };
 type UploadNote = { tone: "good" | "bad"; text: string; outcome: string };
+/** One of the person's own stored pictures that is not part of a saved case, as the server lists it. */
+type StoredPicture = { publicId: string; kind: UploadKind; filled: boolean; confirmed: boolean; sizeBytes: number; uploaded: string; removed: string };
+type StoredList = { uploads: StoredPicture[]; maxStored: number; shrinkAboveBytes: number };
+const STORED_NAME = "Your stored pictures";
 
 /**
- * FR-35: a large picture is made smaller in the browser before it is sent (longest side at most `maxSide`
- * dots, saved as JPEG). A file the browser cannot open as a picture is sent as it is, so that the server
- * can say what is wrong with it.
+ * FR-35, FR-40: a large picture is made smaller in the browser before it is sent: longest side at most
+ * `maxSide` dots and, when the file is larger than `targetBytes`, saved again as a JPEG of lower quality
+ * (and, if that is not enough, with fewer dots) until it is under that size. Three such pictures then fit
+ * in one evidence pack. A small picture is sent exactly as it is. A file the browser cannot open as a
+ * picture is sent as it is, so that the server can say what is wrong with it.
  */
-async function makeSmaller(file: File, maxSide: number, maxBytes: number): Promise<Blob> {
+async function makeSmaller(file: File, maxSide: number, maxBytes: number, targetBytes: number): Promise<Blob> {
   try {
     const bitmap = await createImageBitmap(file);
     const side = Math.max(bitmap.width, bitmap.height);
-    if (side <= maxSide && file.size <= maxBytes) { bitmap.close(); return file; }
-    const scale = Math.min(1, maxSide / side);
+    const limit = Math.min(maxBytes, targetBytes);
+    if (side <= maxSide && file.size <= limit) { bitmap.close(); return file; }
     const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.floor(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.floor(bitmap.height * scale));
     const ctx = canvas.getContext("2d");
     if (!ctx) { bitmap.close(); return file; }
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    let best: Blob | null = null;
+    const scale = Math.min(1, maxSide / side);
+    // Full size at falling quality first; then fewer dots.
+    const steps: [number, number][] = [[1, 0.85], [1, 0.7], [1, 0.55], [0.8, 0.6], [0.64, 0.6], [0.5, 0.55], [0.4, 0.5], [0.3, 0.5]];
+    for (const [shrink, quality] of steps) {
+      canvas.width = Math.max(1, Math.floor(bitmap.width * scale * shrink));
+      canvas.height = Math.max(1, Math.floor(bitmap.height * scale * shrink));
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+      if (!blob) break;
+      if (!best || blob.size < best.size) best = blob;
+      if (blob.size <= limit) break;
+    }
     bitmap.close();
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
-    return blob ?? file;
+    return best ?? file;
   } catch {
     return file;
   }
@@ -58,6 +74,19 @@ export function OfferChecker({ districts, defaultDistrict, maxUploadBytes, maxSi
   const typeTouched = useRef(false);
   const stopRef = useRef<AbortController | null>(null);
   const resultRef = useRef<HTMLDivElement>(null);
+  const storedRef = useRef<HTMLDivElement>(null);
+  // The person's own stored pictures, from the server: they are there after a reload and on a later visit.
+  const [stored, setStored] = useState<StoredList | null>(null);
+  const [askAll, setAskAll] = useState(false);
+  async function loadStored(): Promise<void> {
+    try {
+      const res = await fetch("/api/offer-upload", { cache: "no-store" });
+      const answer = (await res.json().catch(() => null)) as null | ({ ok: boolean } & Partial<StoredList>);
+      if (answer?.ok && Array.isArray(answer.uploads)) setStored({ uploads: answer.uploads, maxStored: answer.maxStored ?? 6, shrinkAboveBytes: answer.shrinkAboveBytes ?? maxUploadBytes });
+    } catch { /* the list stays as it was; reading and the form still work */ }
+  }
+  useEffect(() => { void loadStored(); /* once, when the page opens */ // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const confirmErrorRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
@@ -106,7 +135,7 @@ export function OfferChecker({ districts, defaultDistrict, maxUploadBytes, maxSi
     setBusy(true);
     setNote(null);
     try {
-      const blob = await makeSmaller(file, maxSidePx, maxUploadBytes);
+      const blob = await makeSmaller(file, maxSidePx, maxUploadBytes, stored?.shrinkAboveBytes ?? maxUploadBytes);
       if (blob.size > maxUploadBytes) {
         setNote({ tone: "bad", outcome: "too_large", text: `This file is too large (${(blob.size / 1048576).toFixed(1)} MB). The limit is ${Math.round(maxUploadBytes / 1048576)} MB. Take a screenshot of it or choose a smaller picture, or fill in the form yourself.` });
         return;
@@ -118,24 +147,22 @@ export function OfferChecker({ districts, defaultDistrict, maxUploadBytes, maxSi
       const res = await fetch("/api/offer-upload", { method: "POST", body, signal: stopRef.current.signal });
       const answer = (await res.json().catch(() => null)) as null | { ok: boolean; message?: string; problem?: string; outcome?: string; filled?: boolean; fields?: Record<string, string>; upload?: { publicId: string; kind: UploadKind } };
       if (!answer) { setNote({ tone: "bad", outcome: "fault", text: `The picture could not be taken in. ${MANUAL}` }); return; }
-      if (!answer.ok || !answer.upload) { setNote({ tone: "bad", outcome: answer.problem ?? "refused", text: answer.message ?? `The picture could not be taken in. ${MANUAL}` }); return; }
-      const values = typedNow();
-      const filledNow: string[] = [];
-      if (answer.filled && answer.fields) {
-        for (const [name, value] of Object.entries(answer.fields)) {
-          if (!(OFFER_FORM_FIELDS as readonly string[]).includes(name) || name === "district") continue;
-          const f = name as keyof OfferFormInput;
-          if (f === "offerType") { if (!typeTouched.current && value !== (values.offerType || "agent")) { values.offerType = value; filledNow.push(f); } continue; }
-          // A box the person has typed in is never overwritten.
-          if (!(values[f] ?? "").trim()) { values[f] = value; filledNow.push(f); }
-        }
+      if (!answer.ok || !answer.upload) {
+        setNote({ tone: "bad", outcome: answer.problem ?? "refused", text: answer.message ?? `The picture could not be taken in. ${MANUAL}` });
+        // At the limit: the list of stored pictures is brought up to date and into view, so that one can be removed.
+        if (answer.problem === "too_many") { await loadStored(); window.setTimeout(() => storedRef.current?.scrollIntoView({ block: "nearest" }), 50); }
+        return;
       }
+      // A box the person has typed in is never overwritten; the district is never taken from a picture.
+      const applied = applyRead(typedNow(), answer.filled && answer.fields ? answer.fields : {}, typeTouched.current);
+      const values = applied.values;
+      const filledNow: string[] = applied.filled;
       const uploads = [...cur.uploads, { publicId: answer.upload.publicId, kind: answer.upload.kind, filled: !!answer.filled, confirmed: false }];
       setDraft({ base: state, values, uploads, readFields: [...new Set([...cur.readFields, ...filledNow])], round: cur.round + 1 });
       setConfirmed(false);
       if (fileRef.current) fileRef.current.value = "";
       setNote(answer.filled
-        ? { tone: "good", outcome: "filled", text: filledNow.length > 0 ? `The picture was read and ${filledNow.length} ${filledNow.length === 1 ? "box was" : "boxes were"} filled in. Check every box against your picture and correct anything that is wrong. Then tick the box at the end of the form to confirm.` : "The picture was read, but every box it could fill already had your own words, so nothing was changed. Check the form, then tick the box at the end of the form to confirm." }
+        ? { tone: "good", outcome: "filled", text: readMessage(applied.filled.length, applied.kept.length) }
         : { tone: "bad", outcome: answer.outcome ?? "not_read", text: answer.message ?? `The picture could not be read. ${MANUAL}` });
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") setNote({ tone: "bad", outcome: "stopped", text: `Reading was stopped. ${MANUAL}` });
@@ -143,13 +170,41 @@ export function OfferChecker({ districts, defaultDistrict, maxUploadBytes, maxSi
     } finally {
       stopRef.current = null;
       setBusy(false);
+      void loadStored();
     }
+  }
+
+  /** A stored picture is put with this check, without being read again. */
+  function usePicture(p: StoredPicture) {
+    if (cur.uploads.some((u) => u.publicId === p.publicId) || cur.uploads.length >= MAX_PICTURES) return;
+    setDraft({ base: state, values: typedNow(), uploads: [...cur.uploads, { publicId: p.publicId, kind: p.kind, filled: p.filled, confirmed: p.confirmed }], readFields: cur.readFields, round: cur.round });
+    if (p.filled && !p.confirmed) setConfirmed(false);
+    setNote({ tone: "good", outcome: "attached", text: `The picture now goes with this check${state.result ? ". Press \"Check this offer\" again, so that it goes with the result too" : ""}. It was not read again, and what is in the form was not changed.` });
+  }
+  /** A picture is taken off this check. It stays stored. */
+  function takeOff(publicId: string) {
+    setDraft({ base: state, values: typedNow(), uploads: cur.uploads.filter((u) => u.publicId !== publicId), readFields: cur.readFields, round: cur.round });
+    setNote({ tone: "good", outcome: "taken_off", text: `The picture no longer goes with this check. It is still in the list "${STORED_NAME}".` });
+  }
+  async function removeAll() {
+    setAskAll(false);
+    let removed = -1;
+    try {
+      const res = await fetch("/api/offer-upload", { method: "DELETE" });
+      const answer = (await res.json().catch(() => null)) as null | { ok: boolean; removed?: number };
+      if (answer?.ok) removed = answer.removed ?? 0;
+    } catch { /* said below */ }
+    await loadStored();
+    if (removed < 0) { setNote({ tone: "bad", outcome: "remove_failed", text: "The pictures could not be removed. Check your connection and try again." }); return; }
+    setDraft({ base: state, values: typedNow(), uploads: [], readFields: cur.readFields, round: cur.round });
+    setNote({ tone: "good", outcome: "removed_all", text: `${removed === 1 ? "1 stored picture was" : `${removed} stored pictures were`} removed. What is in the form was not changed.` });
   }
 
   async function removePicture(publicId: string) {
     try { await fetch(`/api/offer-upload/${publicId}`, { method: "DELETE" }); } catch { /* the picture is removed by the 24-hour rule in any case */ }
+    await loadStored();
     setDraft({ base: state, values: typedNow(), uploads: cur.uploads.filter((u) => u.publicId !== publicId), readFields: cur.readFields, round: cur.round });
-    setNote({ tone: "good", outcome: "removed", text: "The picture was removed. What is in the form was not changed." });
+    setNote({ tone: "good", outcome: "removed", text: "The picture was removed for good. What is in the form was not changed." });
   }
 
   return (
@@ -181,8 +236,8 @@ export function OfferChecker({ districts, defaultDistrict, maxUploadBytes, maxSi
               <button type="button" className="rounded px-2 py-2 font-semibold underline" onClick={() => stopRef.current?.abort()} data-testid="stop-reading">Stop reading and fill in the form myself</button>
             </p>
           )}
-          {cur.uploads.length >= MAX_PICTURES && <p className="hint">A check can carry {MAX_PICTURES} pictures at most. Remove one to add another.</p>}
-          {note && <p ref={noteRef} tabIndex={-1} role={note.tone === "bad" ? "alert" : "status"} className={`rounded-lg border px-3 py-2 outline-none ${note.tone === "bad" ? "border-amber-400 bg-amber-50" : "border-sky-300 bg-sky-50"}`} data-testid="upload-message" data-outcome={note.outcome}>{note.text}</p>}
+          {cur.uploads.length >= MAX_PICTURES && <p className="hint" data-testid="check-full">A check, and a saved case, can carry {MAX_PICTURES} pictures at most. Take one off this check to use another.</p>}
+          {note && <p ref={noteRef} tabIndex={-1} role={note.tone === "bad" ? "alert" : "status"} className={`rounded-lg border px-3 py-2 outline-none ${note.tone === "bad" ? "border-amber-400 bg-amber-50" : "border-sky-300 bg-sky-50"}`} data-testid="upload-message" data-outcome={note.outcome}>{note.text}{note.outcome === "too_many" && <>{" "}<a className="font-semibold underline" href="#stored-pictures" data-testid="go-to-stored">Go to the list</a></>}</p>}
           {cur.uploads.length > 0 && (
             <ul className="space-y-2" aria-label="Pictures that go with this check" data-testid="upload-list">
               {cur.uploads.map((u, i) => (
@@ -195,6 +250,45 @@ export function OfferChecker({ districts, defaultDistrict, maxUploadBytes, maxSi
                 </li>
               ))}
             </ul>
+          )}
+          {stored && stored.uploads.length > 0 && (
+            <div ref={storedRef} id="stored-pictures" tabIndex={-1} role="group" aria-labelledby="stored-heading" className="scroll-mt-4 rounded-lg border border-slate-300 px-3 py-3 outline-none" data-testid="stored-part" data-count={stored.uploads.length} data-max={stored.maxStored}>
+              <h3 id="stored-heading" className="font-bold">{STORED_NAME} ({stored.uploads.length} of {stored.maxStored})</h3>
+              <p className="hint">Pictures you uploaded {signedIn ? "with your account or from this browser" : "from this browser"} that are not saved in a case. Only you can see them. Each is removed by itself 24 hours after it was uploaded. {stored.uploads.length >= stored.maxStored ? `${stored.maxStored} is the most that can be stored at one time: remove one to upload another.` : `At most ${stored.maxStored} can be stored at one time.`}</p>
+              <ul className="mt-2 space-y-2" data-testid="stored-list">
+                {stored.uploads.map((p, i) => {
+                  const inCheck = cur.uploads.some((u) => u.publicId === p.publicId);
+                  return (
+                    <li key={p.publicId} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-slate-200 px-3 py-2" data-testid="stored-item" data-in-check={inCheck ? "yes" : "no"}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={`/api/offer-upload/${p.publicId}`} alt={`Stored picture ${i + 1}: ${UPLOAD_KIND_LABELS[p.kind]}`} width={56} height={56} loading="lazy" className="h-14 w-14 shrink-0 rounded border border-slate-300 object-cover" />
+                      <span className="min-w-0 flex-1 basis-40 text-sm">
+                        <span className="font-semibold">{UPLOAD_KIND_LABELS[p.kind]}</span><br />
+                        Uploaded {p.uploaded}.<br />Will be removed {p.removed}.
+                        {inCheck && <><br /><span className="font-semibold" data-testid="stored-in-check">Goes with this check.</span></>}
+                      </span>
+                      <span className="flex flex-wrap gap-x-1">
+                        {inCheck
+                          ? <button type="button" className="min-h-11 rounded px-2 py-2 text-sm font-semibold text-slate-800 underline" onClick={() => takeOff(p.publicId)} data-testid="stored-take-off">Take off this check<span className="sr-only">: stored picture {i + 1}</span></button>
+                          : <button type="button" className="min-h-11 rounded px-2 py-2 text-sm font-semibold text-slate-800 underline disabled:text-slate-500 disabled:no-underline" onClick={() => usePicture(p)} disabled={cur.uploads.length >= MAX_PICTURES} data-testid="stored-use">Use with this check<span className="sr-only">: stored picture {i + 1}</span></button>}
+                        <button type="button" className="min-h-11 rounded px-2 py-2 text-sm font-semibold text-slate-800 underline" onClick={() => removePicture(p.publicId)} data-testid="stored-remove">Remove for good<span className="sr-only">: stored picture {i + 1}</span></button>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                {askAll ? (
+                  <span role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="stored-ask-all">
+                    <span className="font-semibold">Remove all {stored.uploads.length} stored pictures for good? Pictures saved in a case are not touched.</span>
+                    <button type="button" className="min-h-11 rounded px-2 py-2 font-semibold underline" onClick={removeAll} data-testid="stored-remove-all-yes">Yes, remove all</button>
+                    <button type="button" className="min-h-11 rounded px-2 py-2 font-semibold underline" onClick={() => setAskAll(false)} data-testid="stored-remove-all-no">No, keep them</button>
+                  </span>
+                ) : (
+                  <button type="button" className="min-h-11 rounded px-2 py-2 font-semibold text-slate-800 underline" onClick={() => setAskAll(true)} data-testid="stored-remove-all">Remove all stored pictures</button>
+                )}
+              </div>
+            </div>
           )}
           <input type="hidden" name="readFields" value={cur.readFields.join(",")} />
         </fieldset>
@@ -323,7 +417,7 @@ export function OfferChecker({ districts, defaultDistrict, maxUploadBytes, maxSi
         {state.result ? (
           <>
             <CheckResultView result={state.result} tookMs={state.tookMs} />
-            {state.result.ran && state.result.verdict && <ResultActions key={JSON.stringify([state.values, state.uploads.map((u) => u.publicId), state.tookMs])} values={state.values} uploads={state.uploads} signedIn={signedIn} />}
+            {state.result.ran && state.result.verdict && <ResultActions key={JSON.stringify([state.values, state.uploads.map((u) => u.publicId), state.tookMs])} values={state.values} uploads={state.uploads} signedIn={signedIn} onSaved={() => { void loadStored(); }} />}
           </>
         ) : (
           <div className="card text-slate-700">

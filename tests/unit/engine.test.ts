@@ -25,16 +25,19 @@ describe("Exact licence number (FR-12)", () => {
     t.actual(`matched ${r.matched?.licence.title}`);
     expect(r.matched?.licence.id).toBe(2);
   });
-  tc({ id: "UT-EN-03", req: ["FR-12"], level: "Unit", technique: "Equivalence partitioning", title: "number not stored", input: `licence number "9999/LHR"`, expected: `finding "No licence found with this number"; no licence matched` }, async (t) => {
+  tc({ id: "UT-EN-03", req: ["FR-12"], level: "Unit", technique: "Equivalence partitioning", title: "number not stored", input: `licence number "9999/LHR"`, expected: `one finding "No licence was found for this agent" that names the number searched for (fix round, problem 5d: no second finding "No licence found with this number"); no licence matched` }, async (t) => {
     const r = await check({ licenceNumber: "9999/LHR" });
-    const f = r.findings.find((x) => x.code === "number.not_found");
-    t.actual(`${f?.title}; matched: ${r.matched ? "yes" : "no"}`);
-    expect(f?.title).toBe("No licence found with this number");
+    const f = r.findings.find((x) => x.code === "agent.no_licence");
+    t.actual(`${f?.title}: ${f?.detail}; number.not_found findings: ${r.findings.filter((x) => x.code === "number.not_found").length}; matched: ${r.matched ? "yes" : "no"}`);
+    expect(f?.title).toBe("No licence was found for this agent");
+    expect(f?.detail).toContain(`the licence number "9999/LHR"`);
+    expect(f?.facts).toEqual([{ label: "Licence number", entered: "9999/LHR", official: "not on the list" }]);
+    expect(r.findings.filter((x) => x.code === "number.not_found")).toHaveLength(0);
     expect(r.matched).toBeNull();
   });
   tc({ id: "UT-EN-04", req: ["FR-12"], level: "Unit", technique: "Equivalence partitioning", title: "number stored under another zone", input: `licence number "77/KAR" (77 is stored under LHR only)`, expected: "not found, and the result says the number is on the list under LHR" }, async (t) => {
     const r = await check({ licenceNumber: "77/KAR" });
-    const f = r.findings.find((x) => x.code === "number.not_found");
+    const f = r.findings.find((x) => x.code === "agent.no_licence"); // fix round, problem 5d: the note is carried by the one finding
     t.actual(f?.detail ?? "no finding");
     expect(f?.detail).toContain("0077 / LHR");
     expect(r.matched).toBeNull();

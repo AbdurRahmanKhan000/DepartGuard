@@ -36,6 +36,16 @@ export const SHIPPED_GUIDANCE: GuidanceItem[] = tuples("guidance_item").map((t) 
 export const SHIPPED_OFFICES: ProtectorOffice[] = tuples("protector_office").map((t) => { const v = (i: number) => (t[i] === "null" ? null : t[i]); return { name: t[0], city: t[1], address: v(2), phone: v(3), email: v(4), note: v(5) }; });
 export const SHIPPED_ALIASES = tuples("country_alias").map((t) => ({ alias: t[0], country: t[1] }));
 
+// Fix round after the live test: the scoring rows and the setting that migration 0007 adds, read from that file (NFR-17).
+const FIX_SQL = fs.readFileSync(path.join(__dirname, "..", "..", "db", "migrations", "0007_fix_live_coverage.sql"), "utf8");
+export const FIX_LIVE_RULES: ScoringRule[] = [...FIX_SQL.slice(FIX_SQL.indexOf("insert into scoring_rule")).matchAll(/\('([a-z_.]+)',\s*'(?:[^']|'')*',\s*(\d+),\s*(true|false)\)/g)].map((m) => ({ flagCode: m[1], points: Number(m[2]), hardRule: m[3] === "true" }));
+export const SHIPPED_COMPLETE_PERCENT = Number(/\('coverage\.complete_percent',\s*(\d+)/.exec(FIX_SQL)![1]);
+/** The settings as they are after migration 0007. */
+export const SETTINGS_AFTER_FIX: VerdictSettings = { ...SHIPPED_SETTINGS, rules: [...SHIPPED_RULES, ...FIX_LIVE_RULES] };
+/** One list's date with how much of it is stored (problem 2). `total` null = the Bureau's total is not known. */
+export const sourceWithCoverage = (source: "licence_list" | "foreign_jobs", stored: number, total: number | null, completePercent = SHIPPED_COMPLETE_PERCENT, collectionDate = "2026-12-01") =>
+  ({ source, collectionDate, stored, statedTotal: total, completePercent });
+
 let nextJobId = 1;
 export function job(over: Partial<ForeignJob> = {}): ForeignJob {
   return {
@@ -50,7 +60,7 @@ export type FakeExtras = { jobs?: ForeignJob[]; fees?: LegalFee[]; settings?: Ve
 export const BOTH_SOURCES = [{ source: "licence_list", collectionDate: "2026-12-01" }, { source: "foreign_jobs", collectionDate: "2026-12-01" }];
 
 /** Official data held in memory, for testing the engine without any database. */
-export function fakeData(licences: Licence[], sourceDates = [{ source: "licence_list", collectionDate: "2026-12-01" }], extras: FakeExtras = {}): OfficialData {
+export function fakeData(licences: Licence[], sourceDates: Awaited<ReturnType<OfficialData["sourceDates"]>> = [{ source: "licence_list", collectionDate: "2026-12-01" }], extras: FakeExtras = {}): OfficialData {
   const offices = extras.offices ?? SHIPPED_OFFICES;
   const byDistrict = extras.officeByDistrict ?? { Peshawar: "Peshawar", Lahore: "Lahore", Islamabad: "Rawalpindi" };
   return {

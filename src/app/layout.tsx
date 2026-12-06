@@ -3,7 +3,6 @@ import Link from "next/link";
 import "./globals.css";
 import { ROLE_LABELS } from "@/domain/types";
 import { can } from "@/services/access";
-import { signOutAction } from "@/web/actions";
 import { currentActor } from "@/web/session";
 
 export const metadata: Metadata = {
@@ -43,7 +42,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <>
                   <span className="wrap-anywhere text-slate-600" data-testid="signed-in-as">{account.signInName} <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-700" data-testid="role-label">{ROLE_LABELS[account.role]}</span></span>
                   <Link href="/account" className={link} data-testid="nav-account">Account</Link>
-                  <form action={signOutAction}><button type="submit" className={link}>Sign out</button></form>
+                  {/* A plain form, not a script: one press signs out even before the page's scripts have loaded (FR-09). */}
+                  <form action="/api/sign-out" method="post" data-testid="sign-out-form"><button type="submit" className={link}>Sign out</button></form>
                 </>
               ) : (
                 <>

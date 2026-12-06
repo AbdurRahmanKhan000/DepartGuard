@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
-type FileSummary = { importId: number; fileName: string; source: string; outcome: "accepted" | "rejected"; reason: string | null; rowsRead: number; rowsAdded: number; rowsUpdated: number; rowsUnchanged: number; rowsRejected: number; rejectedRows: { position: number; reason: string }[] };
+type FileSummary = { importId: number; fileName: string; source: string; statedTotal?: number | null; outcome: "accepted" | "rejected"; reason: string | null; rowsRead: number; rowsAdded: number; rowsUpdated: number; rowsUnchanged: number; rowsRejected: number; rejectedRows: { position: number; reason: string }[] };
 
 /** Files are sent in parts of at most this many bytes, so that one action can carry the whole country's pages. */
 const PART_BYTES = 3_500_000;
@@ -100,9 +100,9 @@ export function ImportUploader({ today }: { today: string }) {
                 {summaries.map((s) => (
                   <tr key={s.importId} className="border-b border-slate-200 align-top" data-testid="file-summary" data-outcome={s.outcome} data-source={s.source}>
                     <td className="wrap-anywhere py-2 pr-3 font-medium">{s.fileName}</td>
-                    <td className="py-2 pr-3" data-testid="file-source">{s.outcome === "rejected" && s.source === "licence_list" ? "–" : s.source === "foreign_jobs" ? "Foreign jobs" : "Licence list"}</td>
+                    <td className="py-2 pr-3" data-testid="file-source">{s.source === "foreign_jobs" ? "Foreign jobs" : s.source === "licence_list" ? "Licence list" : "Not recognised"}</td>
                     <td className="py-2 pr-3">
-                      {s.outcome === "accepted" ? <span className="font-semibold text-emerald-800">Imported</span> : <span className="font-semibold text-red-800">Rejected: {s.reason} You can correct the file and upload it again.</span>}
+                      {s.outcome === "accepted" ? <><span className="font-semibold text-emerald-800">Imported</span><span className="block text-slate-700" data-testid="file-stated-total" data-total={s.statedTotal ?? ""}>{s.statedTotal ? `The page states ${s.statedTotal.toLocaleString("en")} ${s.source === "foreign_jobs" ? "job lines" : "licences"} in the Bureau's whole list.` : "The page does not state the total of the Bureau's list."}</span></> : <span className="font-semibold text-red-800">Rejected: {s.reason} You can correct the file and upload it again.</span>}
                       {s.rejectedRows.length > 0 && (
                         <ul className="mt-1 list-disc pl-5 text-slate-700">
                           {s.rejectedRows.map((r) => <li key={r.position}>Row {r.position}: {r.reason}</li>)}
@@ -115,7 +115,8 @@ export function ImportUploader({ today }: { today: string }) {
               </tbody>
             </table>
           </div>
-          <p className="mt-3 text-sm"><Link className="font-semibold text-brand underline" href="/admin/imports">Open the import records</Link></p>
+          <p className="mt-3 text-sm">How much of each list is now stored is shown on the import records page.</p>
+          <p className="mt-1 text-sm"><Link className="font-semibold text-brand underline" href="/admin/imports">Open the import records</Link></p>
         </section>
       )}
     </div>

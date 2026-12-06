@@ -136,11 +136,11 @@ describe("Wording check (FR-39)", () => {
     expect(wording(r)).toEqual(["wording.text_not_given"]);
   });
 
-  tc({ id: "UT-WF-17", req: ["FR-39", "FR-31"], level: "Unit", technique: "Requirements-based", title: "a wording flag alone never gives \"No red flags found\"", input: `the clean offer through an agent and the clean direct offer, each with every one of the ${SHIPPED_PHRASES.length} stored phrases as the only words of the offer`, expected: `${SHIPPED_PHRASES.length * 2} results, every one "Caution" with exactly one wording reason; none "No red flags found"` }, async (t) => {
+  tc({ id: "UT-WF-17", req: ["FR-39", "FR-31"], level: "Unit", technique: "Requirements-based", title: "a wording flag alone never gives \"No red flags found\"", input: `the clean offer through an agent and the clean direct offer, each with every one of the ${SHIPPED_PHRASES.length} stored phrases as the only words of the offer (a phrase with the number mark {n} is written with the number 3)`, expected: `${SHIPPED_PHRASES.length * 2} results, every one "Caution" with exactly one wording reason; none "No red flags found"` }, async (t) => {
     const labels: Record<string, number> = {};
     const wrong: string[] = [];
     for (const p of SHIPPED_PHRASES) for (const base of [CLEAN, DIRECT]) {
-      const r = await check({ ...base, offerText: p.phrase });
+      const r = await check({ ...base, offerText: p.phrase.replace(/\{n\}/g, "3") }); // fix round: "{n}" in a stored phrase stands for a number, so a number is written in its place
       labels[r.verdict!.label] = (labels[r.verdict!.label] ?? 0) + 1;
       if (r.verdict!.level !== "caution" || r.flags.length !== 1 || r.flags[0].code !== `wording.${p.category}`) wrong.push(p.phrase);
     }

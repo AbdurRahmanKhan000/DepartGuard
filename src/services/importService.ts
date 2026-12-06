@@ -8,17 +8,21 @@ import { isValidIsoDate, todayInPakistan, type IsoDate } from "@/domain/dates";
 import { normaliseName } from "@/domain/text";
 import { licenceListPageReader } from "@/importer/licenceListPage";
 import { foreignJobsPageReader } from "@/importer/foreignJobsPage";
-import type { ForeignJobRow, LicenceListReader, LicenceRow, OfficialSource, PageReadResult } from "@/importer/types";
+import type { ForeignJobRow, LicenceListReader, LicenceRow, PageReadResult, RecordedSource } from "@/importer/types";
 import { storeForeignJobsPage } from "./foreignJobImport";
 import { requireAccess, type Actor } from "./access";
+import { coverageFigures } from "@/data/licenceRepo";
+import { adminCoverageText, coverageOf, type Coverage } from "@/engine/coverage";
 
 export type ImportFile = { name: string; bytes: Uint8Array };
 
 export type FileSummary = {
   importId: number;
   fileName: string;
-  /** Which of the Bureau's lists the file was read as. A file that is neither is recorded under the licence list. */
-  source: OfficialSource;
+  /** Which of the Bureau's lists the file was read as. A file that no page reader knew is "not_recognised" (problem 5c). */
+  source: RecordedSource;
+  /** The total the page states for its whole list ("... of the total 5357 licences"); null when it states none or the file was rejected. */
+  statedTotal: number | null;
   outcome: "accepted" | "rejected";
   reason: string | null;
   rowsRead: number;
@@ -90,7 +94,7 @@ export async function importOfficialFiles(db: Db, req: ImportRequest): Promise<I
 type Recognised =
   | { source: "licence_list"; page: Extract<PageReadResult<LicenceRow>, { recognised: true }> }
   | { source: "foreign_jobs"; page: Extract<PageReadResult<ForeignJobRow>, { recognised: true }> }
-  | { source: OfficialSource; page: null; reason: string };
+  | { source: RecordedSource; page: null; reason: string };
 
 /** Finds out which of the Bureau's lists a file is a page of (FR-02, FR-20): the admin does not have to say. */
 function recognise(reader: LicenceListReader, file: ImportFile): Recognised {
@@ -101,13 +105,14 @@ function recognise(reader: LicenceListReader, file: ImportFile): Recognised {
   if (asJobs.recognised) return { source: "foreign_jobs", page: asJobs };
   if (asJobs.ownPage) return { source: "foreign_jobs", page: null, reason: asJobs.reason };
   const reason = asLicences.reason.startsWith("No licence table found") ? `${asLicences.reason} No foreign jobs table was found either.` : asLicences.reason;
-  return { source: "licence_list", page: null, reason };
+  // Neither reader knew the file, so its kind is not known. It is not recorded under either list (problem 5c).
+  return { source: "not_recognised", page: null, reason };
 }
 
 async function importOneFile(db: Db, reader: LicenceListReader, file: ImportFile, req: ImportRequest, uploadId: string): Promise<FileSummary> {
   const fileName = (file.name || "unnamed file").slice(0, 200);
   const known = recognise(reader, file);
-  const base = { fileName, source: known.source, rowsRead: 0, rowsAdded: 0, rowsUpdated: 0, rowsUnchanged: 0, rowsRejected: 0, rejectedRows: [] as { position: number; reason: string }[] };
+  const base = { fileName, source: known.source, statedTotal: null as number | null, rowsRead: 0, rowsAdded: 0, rowsUpdated: 0, rowsUnchanged: 0, rowsRejected: 0, rejectedRows: [] as { position: number; reason: string }[] };
 
   const recordRejection = async (reason: string): Promise<FileSummary> => {
     const [rec] = await db.query<{ id: number }>(
@@ -120,15 +125,18 @@ async function importOneFile(db: Db, reader: LicenceListReader, file: ImportFile
 
   if (known.page === null) return recordRejection(known.reason); // FR-07: nothing from the file is stored
 
+  // Problem 2: the total the page states for its whole list is kept with the import record. Never a guess: null when not stated.
+  const stated = known.page.statedTotal;
+  const statedTotal = typeof stated === "number" && Number.isInteger(stated) && stated > 0 ? stated : null;
   try {
     return await db.tx(async (tx) => {
       const [rec] = await tx.query<{ id: number }>(
-        `insert into import_record (upload_id, source, collection_date, file_name, admin_id, admin_name, outcome)
-         values ($1, $2, $3, $4, $5, $6, 'accepted') returning id`,
-        [uploadId, known.source, req.collectionDate, fileName, req.actor.id, req.actor.signInName],
+        `insert into import_record (upload_id, source, collection_date, file_name, admin_id, admin_name, outcome, stated_total)
+         values ($1, $2, $3, $4, $5, $6, 'accepted', $7) returning id`,
+        [uploadId, known.source, req.collectionDate, fileName, req.actor.id, req.actor.signInName, statedTotal],
       );
       const importId = rec.id;
-      const out: FileSummary = { ...base, importId, outcome: "accepted", reason: null, rowsRead: known.page.rows.length }; // rows read well; damaged rows are counted under rejected (FR-03)
+      const out: FileSummary = { ...base, importId, outcome: "accepted", reason: null, statedTotal, rowsRead: known.page.rows.length }; // rows read well; damaged rows are counted under rejected (FR-03)
       const rejected: { position: number; reason: string; rowText: string }[] = [...known.page.rejected];
       const unchangedIds: number[] = [];
       if (known.source === "foreign_jobs") {
@@ -414,7 +422,7 @@ async function updateLicence(tx: Db, existing: Stored, row: LicenceRow, importId
 // Reading import records (FR-06) ------------------------------------------------
 
 export type ImportRecordView = {
-  id: number; uploadId: string; source: string; importedAt: string; collectionDate: string; fileName: string;
+  id: number; uploadId: string; source: string; /** the total the page stated for its whole list, or null */ statedTotal: number | null; importedAt: string; collectionDate: string; fileName: string;
   adminName: string; outcome: "accepted" | "rejected"; rejectReason: string | null;
   rowsRead: number; rowsAdded: number; rowsUpdated: number; rowsUnchanged: number; rowsRejected: number;
   rejectedRows: { position: number; reason: string }[];
@@ -425,17 +433,34 @@ export async function listImportRecords(db: Db, actor: Actor, limit = 300): Prom
   const rows = await db.query<Record<string, never>>(
     `select r.id, r.upload_id, r.source, to_char(r.imported_at at time zone 'Asia/Karachi', 'YYYY-MM-DD HH24:MI') as imported_at,
             to_char(r.collection_date, 'YYYY-MM-DD') as collection_date, r.file_name, r.admin_name, r.outcome, r.reject_reason,
-            r.rows_read, r.rows_added, r.rows_updated, r.rows_unchanged, r.rows_rejected,
+            r.rows_read, r.rows_added, r.rows_updated, r.rows_unchanged, r.rows_rejected, r.stated_total,
             coalesce((select jsonb_agg(jsonb_build_object('position', x.position, 'reason', x.reason) order by x.position)
                         from import_rejected_row x where x.import_id = r.id), '[]'::jsonb) as rejected_rows
        from import_record r order by r.id desc limit ${Number(limit)}`,
   );
   return rows.map((r: Record<string, unknown>) => ({
-    id: r.id as number, uploadId: r.upload_id as string, source: r.source as string, importedAt: r.imported_at as string,
+    id: r.id as number, uploadId: r.upload_id as string, source: r.source as string, statedTotal: r.stated_total === null || r.stated_total === undefined ? null : Number(r.stated_total), importedAt: r.imported_at as string,
     collectionDate: r.collection_date as string, fileName: r.file_name as string, adminName: r.admin_name as string,
     outcome: r.outcome as "accepted" | "rejected", rejectReason: r.reject_reason as string | null,
     rowsRead: r.rows_read as number, rowsAdded: r.rows_added as number, rowsUpdated: r.rows_updated as number,
     rowsUnchanged: r.rows_unchanged as number, rowsRejected: r.rows_rejected as number,
     rejectedRows: j(r.rejected_rows) as { position: number; reason: string }[],
   }));
+}
+
+/** How an import record's list is named on the admin screens (problem 5c). */
+export const RECORD_SOURCE_LABELS: Record<string, string> = { licence_list: "Licence list", foreign_jobs: "Foreign jobs", not_recognised: "Not recognised" };
+
+// How much of each Bureau list is stored (fix round, problem 2) -----------------------------
+
+export type ListCoverageView = { source: "licence_list" | "foreign_jobs"; coverage: Coverage; text: string };
+
+/** The coverage of both lists for the admin's "Import records" page. A list with nothing imported is shown too. */
+export async function listCoverage(db: Db, actor: Actor): Promise<ListCoverageView[]> {
+  requireAccess(actor, "import.read");
+  const rows = await coverageFigures(db);
+  return (["licence_list", "foreign_jobs"] as const).map((source) => {
+    const coverage = coverageOf(rows.find((r) => r.source === source) ?? { stored: 0, statedTotal: null, completePercent: rows[0]?.completePercent ?? 100 })!;
+    return { source, coverage, text: adminCoverageText(source, coverage) };
+  });
 }

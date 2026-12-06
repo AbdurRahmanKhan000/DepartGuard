@@ -40,10 +40,13 @@ export type ForeignJobRow = {
 export type RejectedRow = { position: number; reason: string; rowText: string };
 
 export type PageReadResult<Row = LicenceRow> =
-  | { recognised: true; rows: Row[]; rejected: RejectedRow[] }
+  | { recognised: true; rows: Row[]; rejected: RejectedRow[]; /** The total the page states for its whole list; null or absent when the page does not state one. */ statedTotal?: number | null }
   | { recognised: false; reason: string; /** True when the file is this reader's kind of page but cannot be used (a column missing, no rows). */ ownPage?: boolean };
 
 export type OfficialSource = "licence_list" | "foreign_jobs";
+
+/** How an import is recorded: under one of the Bureau's lists, or as a file that no page reader knew (problem 5c). */
+export type RecordedSource = OfficialSource | "not_recognised";
 
 /**
  * Adapter interface: one implementation for each kind of official page.

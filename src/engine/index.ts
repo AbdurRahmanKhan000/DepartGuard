@@ -65,4 +65,5 @@ export async function runCheck(
   return ctx.result;
 }
 
+export { COVERAGE_NOTICE_CODE, coverageOf, type Coverage } from "./coverage";
 export type { CheckNotMade, CheckResult, Finding, Flag, Notice, OfficialData, Verdict, VerdictLevel } from "./types";

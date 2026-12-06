@@ -9,6 +9,7 @@ export const dynamic = "force-dynamic";
 
 const OUTCOMES: Record<string, string> = {
   filled: "Read", nothing_read: "Nothing could be read", not_configured: "Not set up", timeout: "Stopped at the time limit", service_error: "The service refused or failed", bad_answer: "Answer not in the fixed form",
+  refused_limit: "Refused: picture limit reached", refused_full: "Refused: picture store full",
 };
 
 /** FR-35: for the admin. Says whether pictures can be read and what the reading service answered lately. Never shows the key, a picture or a person. */
@@ -34,9 +35,10 @@ export default async function ReaderPage() {
         {config.problem && <p role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2" data-testid="reader-problem">{config.problem} Until this is put right, workers are told that reading is not available and they fill in the form themselves.</p>}
         <p className="hint mt-3">These three values are set in the settings of the hosting service, not on this screen. After a change, deploy the site again.</p>
       </div>
-      <h2 className="mt-6 text-lg font-bold">Latest reads</h2>
+      <h2 className="mt-6 text-lg font-bold">Latest reads and refusals</h2>
+      <p className="hint mt-1 max-w-3xl">For a picture that was read, the record says how many of the 12 values the service returned. The worker is told something else: how many boxes of the form were filled in. The two numbers can differ, because a box the worker had filled in already is not overwritten. An upload refused because the person already had the most unsaved pictures allowed ({limits["upload.max_per_owner"]}), or because the space for unsaved pictures was full, is listed too; such a picture was not kept and not sent to the service.</p>
       {log.length === 0 ? (
-        <p className="card mt-2">No picture has been sent to be read yet.</p>
+        <p className="card mt-2">No picture has been sent to be read yet, and no upload has been refused at a limit.</p>
       ) : (
         <div className="card mt-2 overflow-x-auto">
           <table className="w-full min-w-[720px] border-collapse text-left text-sm">

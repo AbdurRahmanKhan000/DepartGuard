@@ -33,12 +33,25 @@ const MIN_TAIL = 7;
 export function phoneMatches(entered: string, storedPhones: string[]): boolean {
   const e = normalisePhone(entered);
   if (!e) return false;
+  const turned = turnedMobile(entered);
   for (const stored of storedPhones) {
     for (const s of phoneForms(stored)) {
       if (s === e) return true;
       if (s.length >= MIN_TAIL && e.length > s.length && e.endsWith(s)) return true;
       if (e.length >= MIN_TAIL && s.length > e.length && s.endsWith(e)) return true;
+      if (turned && s === turned) return true; // the whole mobile number, nothing shorter
     }
   }
   return false;
+}
+
+/**
+ * A Pakistani mobile number printed with its two groups the other way round, as a line of an Urdu
+ * advertisement can show it: "5550177 0300" for 0300 5550177 (fix round after the live test).
+ * Read only when the text is exactly seven digits, a space or dash, then a four-digit mobile code "03xx".
+ * The result is compared as a whole number only. Anything else gives null.
+ */
+export function turnedMobile(value: string | null | undefined): string | null {
+  const m = /^\s*(\d{7})[\s-]+(03\d{2})\s*$/.exec(value ?? "");
+  return m ? normalisePhone(m[2] + m[1]) : null;
 }

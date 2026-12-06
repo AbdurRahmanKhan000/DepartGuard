@@ -94,8 +94,8 @@ beforeAll(async () => {
 }, 120_000);
 
 describe("Migration 0006 (FR-41, FR-42, FR-44, FR-46, NFR-17)", () => {
-  tc({ id: "CT-M6-01", req: ["FR-44", "FR-41", "FR-42", "NFR-17"], level: "Component", technique: "Requirements-based", title: "migration 0006 applies on top of 0001 to 0005 and loads the starting templates and limits", input: "a fresh database with all six migrations", expected: "tables saved_case and complaint_template exist; 2 draft templates and 6 explanation or note rows, the same words as in the migration file; limits 100 cases an account and 3 pictures a case; no case yet" }, async (t) => {
-    const rows = await listComplaintTemplates(db);
+  tc({ id: "CT-M6-01", req: ["FR-44", "FR-41", "FR-42", "NFR-17"], level: "Component", technique: "Requirements-based", title: "migration 0006 applies on top of 0001 to 0005 and loads the starting templates and limits", input: "a fresh database with all six migrations", expected: "tables saved_case and complaint_template exist; 2 draft templates and 6 explanation or note rows, the same words as in the migration file (the one explanation row that migration 0007 of the fix round adds, none.list_incomplete, is left out here and tested with that fix); limits 100 cases an account and 3 pictures a case; no case yet" }, async (t) => {
+    const rows = (await listComplaintTemplates(db)).filter((r) => r.code !== "none.list_incomplete");
     const limits = await db.query<{ key: string; value: number }>("select key, value::int as value from check_setting where key like 'case.%' order by key");
     const n = await one("select count(*)::int from saved_case");
     t.actual(`templates: ${rows.map((r) => `${r.code} (${r.kind})`).join(", ")}; limits: ${limits.map((l) => `${l.key}=${l.value}`).join(", ")}; cases ${n}`);

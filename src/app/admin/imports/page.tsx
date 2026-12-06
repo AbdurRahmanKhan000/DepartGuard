@@ -3,8 +3,7 @@ import { getDb } from "@/data/db";
 import { countForeignJobs } from "@/data/foreignJobRepo";
 import { countLicences } from "@/data/licenceRepo";
 import { formatDate } from "@/domain/dates";
-import { SOURCE_LABELS } from "@/engine/types";
-import { listImportRecords } from "@/services/importService";
+import { listCoverage, listImportRecords, RECORD_SOURCE_LABELS } from "@/services/importService";
 import { gate } from "@/web/adminGate";
 
 export const metadata: Metadata = { title: "Import records" };
@@ -14,11 +13,20 @@ export default async function ImportsPage() {
   const g = await gate("import.read");
   if ("refused" in g) return g.refused;
   const db = await getDb();
-  const [records, licences, jobs] = await Promise.all([listImportRecords(db, g.account.role), countLicences(db), countForeignJobs(db)]);
+  const [records, licences, jobs, coverage] = await Promise.all([listImportRecords(db, g.account.role), countLicences(db), countForeignJobs(db), listCoverage(db, g.account.role)]);
   return (
     <div>
       <h1 className="text-2xl font-bold">Import records</h1>
       <p className="mt-2 text-slate-700" data-testid="licence-count" data-count={licences}>{licences.toLocaleString("en")} licences and <span data-testid="job-count" data-count={jobs}>{jobs.toLocaleString("en")}</span> approved foreign job lines are stored. The newest {records.length} import records are shown, newest first.</p>
+      <div className="card mt-4" data-testid="coverage-box">
+        <h2 className="text-lg font-bold">How much of each Bureau list is stored</h2>
+        <ul className="mt-2 list-disc space-y-1 pl-5">
+          {coverage.map((c) => (
+            <li key={c.source} className="wrap-anywhere" data-testid="list-coverage" data-source={c.source} data-stored={c.coverage.stored} data-total={c.coverage.statedTotal ?? ""} data-complete={c.coverage.complete ? "yes" : "no"}>{c.text}</li>
+          ))}
+        </ul>
+        <p className="hint mt-2">The total is the one the Bureau&apos;s own page states (&quot;Showing 1 - 50 licences of the total …&quot;), taken from the page with the newest collection date.</p>
+      </div>
       {records.length === 0 ? (
         <p className="card mt-4">Nothing has been imported yet.</p>
       ) : (
@@ -33,7 +41,7 @@ export default async function ImportsPage() {
               {records.map((r) => (
                 <tr key={r.id} className="border-b border-slate-200 align-top" data-testid="import-record" data-outcome={r.outcome}>
                   <td className="py-2 pr-3 whitespace-nowrap" data-imported={r.importedAt}>{formatDate(r.importedAt.slice(0, 10))}, {r.importedAt.slice(11)}</td>
-                  <td className="py-2 pr-3">{r.source === "licence_list" ? "Licence list" : r.source === "foreign_jobs" ? "Foreign jobs" : SOURCE_LABELS[r.source] ?? r.source}</td>
+                  <td className="py-2 pr-3"><span data-testid="record-source" data-source={r.source}>{RECORD_SOURCE_LABELS[r.source] ?? r.source}</span></td>
                   <td className="py-2 pr-3 whitespace-nowrap" data-collection={r.collectionDate}>{formatDate(r.collectionDate)}</td>
                   <td className="wrap-anywhere py-2 pr-3 font-medium">{r.fileName}</td>
                   <td className="wrap-anywhere py-2 pr-3">{r.adminName}</td>

@@ -1,6 +1,6 @@
 /** FR-13: list the closest licensed matches by title, proprietor name and city. */
-import { normaliseName } from "@/domain/text";
-import { licenceCityMatches, licenceNameCloseness } from "../compare";
+import { nameWithLongForms, normaliseName } from "@/domain/text";
+import { licenceCityMatches, licenceNameCloseness, nameWordForms } from "../compare";
 import type { CheckFilter, ClosestMatch } from "../types";
 
 /** Design values (open issue 14). */
@@ -22,11 +22,22 @@ export const closestMatchesFilter: CheckFilter = {
       });
       return;
     }
-    const candidates = await ctx.data.nearestByName(normaliseName(name));
+    // Stored word forms of agency names: "Agency" / "Agencies", "Bros" / "Brothers" are one name (fix round, problem 4).
+    const forms = await nameWordForms(ctx.data);
+    const searched = normaliseName(name);
+    let candidates = await ctx.data.nearestByName(searched);
+    // A short form ("Bros", "Intl") can sit far from the full word in the search. When no licence with the
+    // same name came back, the list is searched once more with the short forms written out.
+    const written = nameWithLongForms(searched, forms);
+    if (written !== searched && !candidates.some((l) => licenceNameCloseness(name, l, false, forms).exact)) {
+      const more = await ctx.data.nearestByName(written);
+      const have = new Set(candidates.map((l) => l.id));
+      candidates = [...candidates, ...more.filter((l) => !have.has(l.id))];
+    }
     const ranked: ClosestMatch[] = candidates
       .map((licence) => {
-        const closeness = licenceNameCloseness(name, licence, true);
-        const titleCloseness = licenceNameCloseness(name, licence, false);
+        const closeness = licenceNameCloseness(name, licence, true, forms);
+        const titleCloseness = licenceNameCloseness(name, licence, false, forms);
         const cityMatches = ctx.offer.officeCity ? licenceCityMatches(ctx.offer.officeCity, licence) : null;
         return { licence, score: closeness.score, nameClose: titleCloseness.close, cityMatches };
       })

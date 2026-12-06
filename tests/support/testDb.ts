@@ -1,11 +1,20 @@
 import { migrate, openPglite, type Db } from "@/data/db";
 import { createAccount, type Account } from "@/services/accountService";
 import type { Role } from "@/domain/types";
+import { treatListsAsComplete } from "./coverage";
 
-/** A fresh, empty, migrated database held in memory for one test file. */
-export async function freshDb(): Promise<Db> {
+/**
+ * A fresh, empty, migrated database held in memory for one test file.
+ *
+ * lists: "complete" (the default) — the set-up of the cases written for Increments 1 to 3, which test the rule
+ *   of a complete Bureau list; see tests/support/coverage.ts for exactly what is set.
+ * lists: "as_stated" — the database as shipped: a list is complete only when the stored records reach the total
+ *   its page states (fix round after the live test, problem 2).
+ */
+export async function freshDb(opts: { lists?: "complete" | "as_stated" } = {}): Promise<Db> {
   const db = await openPglite();
   await migrate(db);
+  if ((opts.lists ?? "complete") === "complete") await treatListsAsComplete(db);
   return db;
 }
 

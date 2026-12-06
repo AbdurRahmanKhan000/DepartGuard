@@ -3,8 +3,10 @@
  *
  * Who owns a picture: the browser that sent it. The browser holds a random value in an http-only cookie;
  * the row keeps only the SHA-256 of that value. When the person was signed in, the row also keeps the
- * account, and then only that account can reach it. There is no function that lists pictures, and no
- * function for an admin, a moderator or an analyst to see one (NFR-12, NFR-13).
+ * account, and then only that account can reach it. A person can list and remove their own pictures that
+ * are not yet part of a saved case (fix round after the live test: without that, the limit on stored
+ * pictures was a dead end). There is no function that lists other people's pictures, and no function
+ * for an admin, a moderator or an analyst to see one (NFR-12, NFR-13).
  *
  * A picture of a check that was not saved as a case is removed when its keeping time is over (FR-78).
  * Every function takes the time "now" from its caller, so tests can move the clock.
@@ -31,6 +33,8 @@ export const uploadSettings = (db: Db) => getNumberSettings(db, UPLOAD_DEFAULTS)
 /** Most pictures that one check can carry. */
 export const MAX_UPLOADS_PER_CHECK = 3;
 const READER_LOG_KEEP = 200;
+/** The name of the list on the offer form. The refusal at the limit points to it. */
+export const STORED_LIST_NAME = "Your stored pictures";
 
 export const newOwnerKey = (): string => randomBytes(32).toString("base64url");
 const newPublicId = (): string => randomBytes(18).toString("base64url");
@@ -38,7 +42,7 @@ export const hashOwnerKey = (key: string): string => createHash("sha256").update
 const ID_FORM = /^[A-Za-z0-9_-]{16,64}$/;
 
 export type StoredUpload = { publicId: string; kind: UploadKind; type: PictureType; sizeBytes: number; width: number; height: number; expiresAt: string };
-export type StoreResult = { ok: true; upload: StoredUpload } | { ok: false; problem: UploadProblem | "too_many" | "store_full" | "no_owner"; message: string };
+export type StoreResult = { ok: true; upload: StoredUpload } | { ok: false; problem: UploadProblem | "too_many" | "store_full" | "no_owner"; message: string; /** with "too_many": how many are stored */ stored?: number };
 
 /** FR-78: removes the pictures whose keeping time is over and that are not part of a saved case. Gives the number removed. */
 export async function removeExpiredUploads(db: Db, now: Date): Promise<number> {
@@ -65,7 +69,7 @@ export async function storeUpload(db: Db, actor: Actor, owner: UploadOwner, file
   if (!checked.ok) return checked;
   const own = ownership(owner, 1);
   const [mine] = await db.query<{ n: number }>(`select count(*)::int as n from offer_upload where case_id is null and ${own.sql}`, own.params);
-  if (mine.n >= s["upload.max_per_owner"]) return { ok: false, problem: "too_many", message: `You have ${mine.n} pictures stored already, which is the most allowed at one time. Remove one of them first, or fill in the form yourself.` };
+  if (mine.n >= s["upload.max_per_owner"]) return { ok: false, problem: "too_many", message: `You have ${mine.n} pictures stored already, which is the most allowed at one time. Remove one of them in the list "${STORED_LIST_NAME}" below, or fill in the form yourself.`, stored: mine.n } as StoreResult;
   const [all] = await db.query<{ total: string | number }>("select coalesce(sum(size_bytes), 0) as total from offer_upload where case_id is null");
   if (Number(all.total) + file.bytes.length > s["upload.total_max_bytes"]) return { ok: false, problem: "store_full", message: "Pictures cannot be uploaded at present, because the space for them is full. Fill in the form yourself. Try the upload again later." };
   const publicId = newPublicId();
@@ -95,9 +99,34 @@ export async function deleteUpload(db: Db, owner: UploadOwner, publicId: string)
   return rows.length > 0;
 }
 
-export type ReaderLogRow = { happenedAt: string; provider: string; model: string; outcome: ReadOutcome; message: string; tookMs: number };
+export type OwnUpload = { publicId: string; kind: UploadKind; type: PictureType; sizeBytes: number; width: number; height: number; filled: boolean; confirmed: boolean; uploadedAt: string; removedAt: string };
 
-async function logRead(db: Db, now: Date, r: { provider: string; model: string; outcome: ReadOutcome; logMessage: string; tookMs: number }): Promise<void> {
+/**
+ * The person's own pictures that are stored and not part of a saved case, oldest first: the ones that count
+ * towards the limit. Never the bytes, and never anyone else's: the same ownership rule as getUpload.
+ */
+export async function listOwnUploads(db: Db, actor: Actor, owner: UploadOwner, now: Date): Promise<OwnUpload[]> {
+  requireAccess(actor, "offer.upload");
+  if (!owner.key && owner.accountId === null) return [];
+  const own = ownership(owner, 2);
+  const rows = await db.query<UploadRow & { created_at: string | Date }>(
+    `select public_id, kind, content_type, size_bytes, width_px, height_px, read_outcome, confirmed_at, created_at, expires_at from offer_upload where case_id is null and expires_at > $1 and ${own.sql} order by id`, [now.toISOString(), ...own.params]);
+  return rows.map((r) => ({ publicId: r.public_id, kind: r.kind, type: r.content_type, sizeBytes: r.size_bytes, width: r.width_px, height: r.height_px, filled: r.read_outcome === "filled", confirmed: r.confirmed_at !== null, uploadedAt: new Date(r.created_at).toISOString(), removedAt: new Date(r.expires_at).toISOString() }));
+}
+
+/** The owner takes away every picture of theirs that is not part of a saved case. Gives the number removed. */
+export async function deleteOwnUploads(db: Db, owner: UploadOwner): Promise<number> {
+  if (!owner.key && owner.accountId === null) return 0;
+  const own = ownership(owner, 1);
+  const rows = await db.query<{ id: number }>(`delete from offer_upload where case_id is null and ${own.sql} returning id`, own.params);
+  return rows.length;
+}
+
+/** What the admin's record of picture reading can hold: the outcome of a read, or an upload refused before any reading. */
+export type LogOutcome = ReadOutcome | "refused_limit" | "refused_full";
+export type ReaderLogRow = { happenedAt: string; provider: string; model: string; outcome: LogOutcome; message: string; tookMs: number };
+
+async function logRead(db: Db, now: Date, r: { provider: string; model: string; outcome: LogOutcome; logMessage: string; tookMs: number }): Promise<void> {
   await db.query("insert into reader_log (happened_at, provider, model, outcome, message, took_ms) values ($1, $2, $3, $4, $5, $6)", [now.toISOString(), r.provider, r.model, r.outcome, r.logMessage.slice(0, 600), Math.round(r.tookMs)]);
   await db.query("delete from reader_log where id <= (select max(id) from reader_log) - $1", [READER_LOG_KEEP]);
 }
@@ -105,7 +134,7 @@ async function logRead(db: Db, now: Date, r: { provider: string; model: string; 
 /** FR-35: for the admin. What happened at the latest reads; never a picture, a person or the key. */
 export async function listReaderLog(db: Db, actor: Actor, limit = 30): Promise<ReaderLogRow[]> {
   requireAccess(actor, "reader.log.read");
-  const rows = await db.query<{ happened_at: string | Date; provider: string; model: string; outcome: ReadOutcome; message: string; took_ms: number }>("select happened_at, provider, model, outcome, message, took_ms from reader_log order by id desc limit $1", [limit]);
+  const rows = await db.query<{ happened_at: string | Date; provider: string; model: string; outcome: LogOutcome; message: string; took_ms: number }>("select happened_at, provider, model, outcome, message, took_ms from reader_log order by id desc limit $1", [limit]);
   return rows.map((r) => ({ happenedAt: new Date(r.happened_at).toISOString(), provider: r.provider, model: r.model, outcome: r.outcome, message: r.message, tookMs: r.took_ms }));
 }
 
@@ -119,7 +148,18 @@ export type UploadAndRead =
  */
 export async function uploadAndRead(db: Db, actor: Actor, owner: UploadOwner, file: { bytes: Uint8Array; kind: unknown }, config: ReaderConfig, now: Date, log: (line: string) => void = (l) => console.warn(l)): Promise<UploadAndRead> {
   const stored = await storeUpload(db, actor, owner, file, now);
-  if (!stored.ok) return stored;
+  if (!stored.ok) {
+    // Refused because of the state of the store, not because of the file: the admin's record says so.
+    // The row holds no picture and nothing about the person. A refused file (size, type, damage) is not recorded.
+    const refusal = stored.problem === "too_many"
+      ? { outcome: "refused_limit" as const, logMessage: `Refused: ${stored.stored ?? "the allowed number of"} unsaved pictures already stored, which is the most one browser or account may have. The picture was not kept and was not sent to be read.` }
+      : stored.problem === "store_full" ? { outcome: "refused_full" as const, logMessage: "Refused: the space for unsaved pictures is full. The picture was not kept and was not sent to be read." } : null;
+    if (refusal) {
+      try { await logRead(db, now, { ...refusal, provider: "not called", model: "", tookMs: 0 }); }
+      catch (e) { log(`[picture reading] a refused upload could not be written to the log: ${String(e).slice(0, 200)}`); }
+    }
+    return { ok: false, problem: stored.problem, message: stored.message };
+  }
   const s = await uploadSettings(db);
   const picture = { bytes: Buffer.from(file.bytes), type: stored.upload.type, kind: stored.upload.kind };
   const read = await readPicture(config.reader, picture, { timeLimitMs: s["reader.time_limit_ms"], notConfigured: config.problem ?? undefined });

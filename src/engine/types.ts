@@ -2,6 +2,7 @@
 import type { IsoDate } from "@/domain/dates";
 import type { Zone } from "@/domain/licenceNumber";
 import type { WarningPhrase } from "@/domain/wording";
+import type { Coverage, CoverageFigures } from "./coverage";
 import type { ForeignJob, GuidanceItem, LegalFee, LegalFeeKind, Licence, Offer, ProtectorOffice, VerdictSettings } from "@/domain/types";
 
 /**
@@ -12,7 +13,11 @@ export interface OfficialData {
   zones(): Promise<Zone[]>;
   licencesByNumber(number: number, zoneCode: string | null): Promise<Licence[]>;
   nearestByName(normalisedName: string): Promise<Licence[]>;
-  sourceDates(): Promise<{ source: string; collectionDate: IsoDate }[]>;
+  /**
+   * FR-17: the newest collection date of each list. Fix round, problem 2: with it, how much of the list is stored.
+   * The three coverage figures are left out only by answers kept with a case saved before that change.
+   */
+  sourceDates(): Promise<({ source: string; collectionDate: IsoDate } & Partial<CoverageFigures>)[]>;
   // Increment 2
   /** FR-21: the job lines stored under this permission number (none when it is not on the list). */
   permissionLines(permissionNumber: string): Promise<ForeignJob[]>;
@@ -83,6 +88,8 @@ export type SourceDate = {
   ageDays: number;
   warning: "none" | "old" | "very_old";
   message: string | null;
+  /** How much of the list is stored (problem 2). Null or absent when the figures were not recorded (a case saved before the change). */
+  coverage?: Coverage | null;
 };
 
 export type CheckResult = {
@@ -104,7 +111,10 @@ export type CheckResult = {
   flags: Flag[];
   /** FR-77: the checks that were not made because a detail was not given. */
   notMade: CheckNotMade[];
-  /** FR-76: set when agent details were typed on a direct offer and so were not checked. Null otherwise. */
+  /**
+   * A plain statement shown at the top of the result. FR-76: agent details typed on a direct offer were not checked.
+   * Fix round, problem 2: no licence was matched and the stored licence list is not complete. Null otherwise.
+   */
   notice: Notice | null;
   /** FR-21: the job lines of the permission number entered, when it is on the list. */
   permission: ForeignJob[];
@@ -125,7 +135,7 @@ export type CheckContext = {
   /** Set by a filter to stop the pipe (for example when there is no official data). */
   stop: boolean;
   /** Working values handed from one filter to a later one. */
-  scratch: { numberEntered: boolean; nameCandidates: ClosestMatch[] };
+  scratch: { numberEntered: boolean; nameCandidates: ClosestMatch[]; /** FR-12: set when the number entered is stored under another zone only; a sentence saying where. */ numberElsewhere?: string };
 };
 
 /** One check. Strategy pattern: every filter has this same shape and can be tested alone. */

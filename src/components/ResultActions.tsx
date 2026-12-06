@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useEffect } from "react";
 import { OFFER_FORM_FIELDS, type OfferFormInput } from "@/services/offerForm";
 import type { AttachedUpload } from "@/services/uploadService";
 import { draftAction, saveCaseAction, type DraftState, type SaveState } from "@/web/caseActions";
@@ -24,8 +24,11 @@ function OfferBoxes({ values, uploads }: { values: OfferFormInput; uploads: Atta
  * What can be done with a result (FR-40 to FR-44): save it as a case, get the evidence pack, get the
  * complaint draft. Each is made only when asked for; none of it is part of the check.
  */
-export function ResultActions({ values, uploads, signedIn }: { values: OfferFormInput; uploads: AttachedUpload[]; signedIn: boolean }) {
+export function ResultActions({ values, uploads, signedIn, onSaved }: { values: OfferFormInput; uploads: AttachedUpload[]; signedIn: boolean; /** called once a case was saved: its pictures are no longer among the unsaved ones */ onSaved?: () => void }) {
   const [saved, save, saving] = useActionState(saveCaseAction, NO_SAVE);
+  const savedOk = saved.done && saved.ok;
+  useEffect(() => { if (savedOk) onSaved?.(); /* once, when the answer comes */ // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedOk]);
   const [drafted, draft, drafting] = useActionState(draftAction, NO_DRAFT);
 
   /** FR-44: the offer is kept in this browser while the person signs in, so that it does not have to be typed again. */
@@ -47,6 +50,7 @@ export function ResultActions({ values, uploads, signedIn }: { values: OfferForm
             {saved.done && (
               <p role={saved.ok ? "status" : "alert"} className={saved.ok ? "rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-semibold" : "error"} data-testid="save-message" data-already={saved.already ? "yes" : "no"}>
                 {saved.message}{" "}
+                {saved.ok && uploads.length > 0 && <span data-testid="save-pictures" data-kept={saved.pictures}>{saved.pictures === uploads.length ? (uploads.length === 1 ? "Your picture is kept with it." : `Your ${uploads.length} pictures are kept with it.`) : `${saved.pictures} of your ${uploads.length} pictures ${saved.pictures === 1 ? "was" : "were"} added to the case now. A case holds 3 pictures at most; a picture that was removed or is already in a case is not added.`}{" "}</span>}
                 {saved.ok && saved.caseId && <Link className="underline" href={`/cases/${saved.caseId}`} data-testid="open-saved-case">Open the case</Link>}
                 {saved.ok && <>{" "}<Link className="underline" href="/cases">My cases</Link></>}
               </p>

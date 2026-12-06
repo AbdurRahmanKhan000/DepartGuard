@@ -10,6 +10,9 @@
  *   direct offer                         any verdict                  -> no draft (the requirements name agents only)
  *   agent, check could not be made                                    -> no draft
  *   agent, no licence found              any verdict                  -> draft to the FIA (FR-41)
+ *   agent, no licence found, but the     any verdict                  -> no draft ("the stored licence list is not complete"):
+ *     stored licence list is not complete                                the agent may be on a page that was not uploaded, so a
+ *                                                                        letter saying "no licence was found" would not be fair
  *   agent, possible copycat of a name    any verdict                  -> draft to the FIA (FR-41), with a note
  *   agent, licence matched and Valid     No red flags found           -> no draft
  *   agent, licence matched and Valid     Caution or Danger            -> draft to the Bureau / Protector (FR-42)
@@ -27,7 +30,7 @@ import { formatLicenceNumber } from "./licenceNumber";
 import { PAYMENT_ROUTES, type OfferType } from "./types";
 import type { CheckResult, VerdictLevel } from "@/engine/types";
 
-export type LicenceOutcome = "direct" | "no_licence" | "copycat" | "licensed_valid" | "licensed_not_valid" | "not_determined";
+export type LicenceOutcome = "direct" | "no_licence" | "copycat" | "licensed_valid" | "licensed_not_valid" | "not_determined" | "not_confirmed";
 export type DraftRoute = "fia" | "bureau" | "none";
 export type ComplaintTemplate = { code: string; kind: "draft" | "explanation"; title: string; body: string };
 
@@ -40,6 +43,7 @@ export function licenceOutcome(result: CheckResult): LicenceOutcome {
   }
   if (has("copycat.possible")) return "copycat";
   if (has("agent.no_licence")) return "no_licence";
+  if (has("agent.licence_not_confirmed")) return "not_confirmed"; // fix round, problem 2: nothing found, but the stored list is not complete
   return "not_determined";
 }
 
@@ -51,6 +55,7 @@ export function decideRoute(offerType: OfferType, outcome: LicenceOutcome, level
   if (offerType === "direct" || outcome === "direct") return { route: "none", template: "none.direct", note: null };
   if (outcome === "no_licence") return { route: "fia", template: "fia_unlicensed", note: null };
   if (outcome === "copycat") return { route: "fia", template: "fia_unlicensed", note: "note.copycat" };
+  if (outcome === "not_confirmed") return { route: "none", template: "none.list_incomplete", note: null };
   if (outcome === "not_determined") return { route: "none", template: "none.not_determined", note: null };
   if (level === "no_red_flags") return { route: "none", template: "none.no_red_flags", note: null };
   return { route: "bureau", template: "bureau_licensed", note: outcome === "licensed_not_valid" ? "note.licence_not_valid" : null };

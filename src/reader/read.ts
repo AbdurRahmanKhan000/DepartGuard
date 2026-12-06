@@ -1,5 +1,5 @@
 /** FR-35, FR-38, NFR-07: one read of one picture, with a time limit. Never throws: every failure is an outcome. */
-import { parseAnswer, type ReadFields } from "./answer";
+import { parseAnswer, READ_FIELDS, type ReadFields } from "./answer";
 import { ReaderError, type PictureForReader, type PictureReader, type ReadOutcome } from "./types";
 
 export type ReadResult = { outcome: ReadOutcome; fields: ReadFields; provider: string; model: string; logMessage: string; tookMs: number };
@@ -13,6 +13,12 @@ const MESSAGES: Record<ReadOutcome, string> = {
   service_error: `The picture could not be read at present. ${MANUAL}`,
   bad_answer: `The picture could not be read. ${MANUAL}`,
 };
+/**
+ * The line of the admin's record for a read that gave values. It counts the values the service returned, out of
+ * the values a picture can give (the boxes of the offer form without the person's own district). It does not
+ * count boxes filled in the form: that depends on what the person had typed already, and is told to the person.
+ */
+export const returnedLine = (n: number): string => `The service returned ${n} of ${READ_FIELDS.length} values. This counts what the service read, not the boxes filled in the form: a box the person had filled in already is not overwritten.`;
 /** FR-38: what the person is told. */
 export const messageFor = (outcome: ReadOutcome): string => MESSAGES[outcome];
 
@@ -30,7 +36,7 @@ export async function readPicture(reader: PictureReader | null, picture: Picture
     if (!parsed.ok) return done("bad_answer", parsed.why);
     const n = Object.keys(parsed.fields).length;
     const extra = parsed.dropped.length ? ` Thrown away because not in the fixed form: ${parsed.dropped.map((d) => d.slice(0, 30)).slice(0, 12).join(", ")}.` : "";
-    return n === 0 ? done("nothing_read", `The service answered, but no value could be used.${extra}`) : done("filled", `${n} of 12 boxes filled.${extra}`, parsed.fields);
+    return n === 0 ? done("nothing_read", `The service answered, but no value could be used.${extra}`) : done("filled", `${returnedLine(n)}${extra}`, parsed.fields);
   } catch (e) {
     if (stop.signal.aborted) return done("timeout", `No answer within the time limit of ${opts.timeLimitMs} ms. The call was stopped.`);
     if (e instanceof ReaderError) return done("service_error", e.message);

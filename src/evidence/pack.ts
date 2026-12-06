@@ -17,7 +17,16 @@ import { PAYMENT_ROUTES, type Licence } from "@/domain/types";
 import type { CheckResult } from "@/engine/types";
 
 export type PackPicture = { kind: UploadKind; bytes: Uint8Array };
-export type PackInput = { result: CheckResult; pictures: PackPicture[]; madeAt: Date; /** when the check is a saved case */ savedAt?: string | null };
+export type PackInput = { result: CheckResult; pictures: PackPicture[]; madeAt: Date; /** when the check is a saved case */ savedAt?: string | null; /** the stored setting pack.max_bytes: the largest file this pack may be */ maxBytes?: number };
+
+/**
+ * Stored settings of the pack (check_setting; these values are used only when a row is missing).
+ * pack.max_bytes: the hosting service refuses an answer above 4.5 MB, so the pack is kept under 4 MB (change request CR-63).
+ * pack.picture_target_bytes: above this size the browser saves a picture again, smaller, before it is sent.
+ */
+export const PACK_DEFAULTS = { "pack.max_bytes": 4_000_000, "pack.picture_target_bytes": 1_000_000 };
+/** Room kept for the words of the pack when the pictures are fitted in, in bytes. The finished file is measured as well. */
+const WORDS_RESERVE = 150_000;
 
 export const PACK_STATEMENT =
   "This is a record of a check made with DepartGuard on stored copies of the public lists of the Bureau of Emigration and Overseas Employment, on the dates shown. It is not an official document. It states only what the check found and where it was found. It is not a decision about any person or company.";
@@ -118,9 +127,35 @@ const licenceLines = (w: Writer, l: Licence, indent = 14) => {
   w.field("From the Bureau list collected on", formatDate(l.collectionDate), indent);
 };
 
-/** FR-40: the pack as the bytes of a PDF. Throws NO_PACK when the check did not run. */
+/**
+ * FR-40: the pack as the bytes of a PDF. Throws NO_PACK when the check did not run.
+ *
+ * The file is kept at or under `maxBytes` (CR-63). The pictures are fitted in, in their order, as long as there is
+ * room; a picture for which there is no room is not dropped silently: it keeps its page, which says that it was
+ * not placed, why, and where it can be seen. The finished file is measured, and if it is still too large (a PNG can
+ * grow when it is placed in a PDF) the largest placed picture is taken out and the file is made again.
+ */
 export async function buildEvidencePack(input: PackInput): Promise<Uint8Array> {
+  const maxBytes = input.maxBytes ?? PACK_DEFAULTS["pack.max_bytes"];
+  const leftOut = new Set<number>();
+  let used = 0;
+  input.pictures.forEach((p, i) => {
+    const info = inspectPicture(p.bytes);
+    if (!info.ok || info.type === "image/webp") return; // not placed in any case; takes no room
+    if (used + p.bytes.length > maxBytes - WORDS_RESERVE) leftOut.add(i); else used += p.bytes.length;
+  });
+  for (;;) {
+    const made = await buildOnce(input, leftOut, maxBytes);
+    if (made.bytes.length <= maxBytes || made.placed.length === 0) return made.bytes;
+    leftOut.add(made.placed.reduce((a, b) => (input.pictures[b].bytes.length > input.pictures[a].bytes.length ? b : a)));
+  }
+}
+
+const megabytes = (n: number) => `${(n / 1_000_000).toFixed(1)} MB`;
+
+async function buildOnce(input: PackInput, leftOut: Set<number>, maxBytes: number): Promise<{ bytes: Uint8Array; placed: number[] }> {
   const { result, pictures, madeAt } = input;
+  const placed: number[] = [];
   if (!result.ran || !result.verdict) throw new Error(NO_PACK);
   const o = result.offer, v = result.verdict;
   const doc = await PDFDocument.create();
@@ -226,6 +261,7 @@ export async function buildEvidencePack(input: PackInput): Promise<Uint8Array> {
   else {
     w.heading(`Pictures of the offer (${n})`);
     w.text(`${n === 1 ? "The picture is" : "The pictures are"} on the ${n === 1 ? "page" : "pages"} that follow, as ${n === 1 ? "it was" : "they were"} uploaded. Nothing in ${n === 1 ? "it" : "them"} was changed.`);
+    if (leftOut.size > 0) w.text(`${leftOut.size === n ? (n === 1 ? "This picture is" : "These pictures are") : `${leftOut.size} of them ${leftOut.size === 1 ? "is" : "are"}`} listed but not placed in this PDF, because the file would be larger than ${megabytes(maxBytes)}, the most that can be sent in one download. ${leftOut.size === 1 ? "Its" : "Each such"} page says so and says where the picture can be seen.`, { bold: true });
   }
   const where = input.savedAt ? "It is kept with the saved case and can be seen on the page of the case" : "It is kept with the check for 24 hours and can be seen on the result page";
   for (let i = 0; i < n; i++) {
@@ -236,6 +272,7 @@ export async function buildEvidencePack(input: PackInput): Promise<Uint8Array> {
     w.newPage();
     let image: PDFImage | null = null, why = "its file could not be read";
     if (info.ok && info.type === "image/webp") why = "a PDF made here can hold JPEG and PNG pictures only";
+    else if (info.ok && leftOut.has(i)) why = `with it the file would be larger than ${megabytes(maxBytes)}, the most that can be sent in one download`;
     else if (info.ok) {
       // A copy with its own memory: pdf-lib reads a JPEG from the start of the underlying memory block, and the bytes
       // that come from the database or an upload are often a window into a larger block (defect D-15).
@@ -250,6 +287,7 @@ export async function buildEvidencePack(input: PackInput): Promise<Uint8Array> {
     w.text(`${label} (${info.ok && info.type === "image/png" ? "PNG" : "JPEG"}, ${image.width} x ${image.height} pixels, ${size})`, { bold: true, size: 11, after: 8 });
     const maxW = A4.w - 2 * M, maxH = w.y - M - 30;
     const scale = Math.min(maxW / image.width, maxH / image.height, 2);
+    placed.push(i);
     const dw = image.width * scale, dh = image.height * scale;
     w.page.drawImage(image, { x: M + (maxW - dw) / 2, y: w.y - dh, width: dw, height: dh });
     w.page.drawRectangle({ x: M + (maxW - dw) / 2, y: w.y - dh, width: dw, height: dh, borderColor: LINE, borderWidth: 0.5 });
@@ -263,7 +301,7 @@ export async function buildEvidencePack(input: PackInput): Promise<Uint8Array> {
     const no = `page ${i + 1} of ${pages.length}`;
     page.drawText(no, { x: A4.w - M - w.regular.widthOfTextAtSize(no, 7.5), y: M - 17, size: 7.5, font: w.regular, color: GREY });
   });
-  return doc.save();
+  return { bytes: await doc.save(), placed };
 }
 
 export const packFileName = (checkedOn: string) => `departguard-evidence-pack-${checkedOn}.pdf`;

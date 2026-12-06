@@ -1,7 +1,7 @@
 /** Stored settings of the checks (FR-24, FR-28, FR-29, FR-32, FR-33). All SQL about them lives here. */
 import type { Db } from "./db";
 import type { ComplaintTemplate } from "@/domain/complaint";
-import type { WarningPhrase } from "@/domain/wording";
+import type { WarningPhrase, WordRuleData } from "@/domain/wording";
 import type { GuidanceItem, LegalFee, LegalFeeKind, ProtectorOffice, VerdictSettings } from "@/domain/types";
 
 export async function listLegalFees(db: Db): Promise<LegalFee[]> {
@@ -14,17 +14,44 @@ export async function listLegalFees(db: Db): Promise<LegalFee[]> {
 /** Used when a value is missing from check_setting, so that a missing row can never make every offer look clean. */
 const FALLBACK = { dangerPoints: 1, unlistedFlagPoints: 1, salaryTolerancePercent: 0 };
 
-export async function getVerdictSettings(db: Db): Promise<VerdictSettings> {
-  const [rules, values] = await Promise.all([
+/**
+ * The stored settings and the stored word rules (table word_rule, fix round after the live test) in ONE
+ * query, so that a check sends no more queries than before. Rows of part "setting": k = key, v = value.
+ * Rows of part "word": k = kind, v = stands_for, lang, w = word.
+ */
+const SETTINGS_AND_WORD_RULES = `select 'setting' as part, key as k, value::text as v, null::text as lang, null::text as w from check_setting
+   union all
+   select 'word' as part, kind as k, stands_for as v, language as lang, word as w from word_rule where active
+   order by part, k, lang, w`;
+
+type SettingOrWord = { part: string; k: string; v: string | null; lang: string | null; w: string | null };
+
+/** Before migration 0008 has been applied there is no word_rule table: the settings are then read alone and no word rule applies. */
+async function settingsAndWordRules(db: Db): Promise<SettingOrWord[]> {
+  try {
+    return await db.query<SettingOrWord>(SETTINGS_AND_WORD_RULES);
+  } catch (err) {
+    if (!/word_rule/.test(String((err as Error)?.message ?? err))) throw err;
+    return db.query<SettingOrWord>("select 'setting' as part, key as k, value::text as v, null::text as lang, null::text as w from check_setting");
+  }
+}
+
+export async function getVerdictSettings(db: Db): Promise<VerdictSettings & WordRuleData> {
+  const [rules, rows] = await Promise.all([
     db.query<{ flag_code: string; points: number; hard_rule: boolean }>("select flag_code, points, hard_rule from scoring_rule order by flag_code"),
-    db.query<{ key: string; value: string | number }>("select key, value from check_setting"),
+    settingsAndWordRules(db),
   ]);
+  const values = rows.filter((r) => r.part === "setting").map((r) => ({ key: r.k, value: r.v as string }));
   const value = (key: string, fallback: number) => { const v = values.find((x) => x.key === key); return v ? Number(v.value) : fallback; };
   return {
     rules: rules.map((r) => ({ flagCode: r.flag_code, points: Number(r.points), hardRule: r.hard_rule === true })),
     dangerPoints: value("verdict.danger_points", FALLBACK.dangerPoints),
     unlistedFlagPoints: value("verdict.unlisted_flag_points", FALLBACK.unlistedFlagPoints),
     salaryTolerancePercent: value("salary.tolerance_percent", FALLBACK.salaryTolerancePercent),
+    // Fix round after the live test: the stored word rules of the wording check and of the name comparison.
+    wordRules: rows.filter((r) => r.part === "word").map((r) => ({ kind: r.k, language: r.lang ?? "any", word: r.w ?? "", standsFor: r.v })),
+    negationWordsBefore: value("wording.negation_words_before", 0),
+    negationWordsAfter: value("wording.negation_words_after", 0),
   };
 }
 

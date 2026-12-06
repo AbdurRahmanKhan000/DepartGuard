@@ -358,7 +358,9 @@ describe("Verdict (FR-28 to FR-31, FR-77)", () => {
     "copycat.not_confirmed": { licenceNumber: null, agentName: "Zarfin Gulf Overseas Servces", phone: null, officeCity: null },
     "number.unreadable": { licenceNumber: "PWR-forty-one" },
     "number.several": { licenceNumber: "41", agentName: null, phone: null, officeCity: null },
-    "number.not_found": { licenceNumber: "9999/LHR" },
+    // Fix round, problem 5d: with no name, the number is carried by the one reason "No licence was found for this agent".
+    // "No licence found with this number" stays a reason of its own where that hard rule is not raised, as here (a similar licensed name).
+    "number.not_found": { licenceNumber: "9999/LHR", agentName: "Zarfin Gulf Overseas Servces", phone: null, officeCity: null },
     "closest.listed": { licenceNumber: null, agentName: "Zarfin Overseas", phone: null, officeCity: null },
     "closest.none": { licenceNumber: null, agentName: "Qqqq Wwww Zzzz", phone: null, officeCity: null },
     "compare.name.mismatch": { agentName: "Completely Different Agency" },

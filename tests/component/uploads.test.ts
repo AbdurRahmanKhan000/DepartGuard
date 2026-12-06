@@ -176,12 +176,14 @@ describe("Who can reach a picture (NFR-12, NFR-13)", () => {
     expect(await count("case_id is null")).toBe(1);
   });
 
-  tc({ id: "CT-AX-03", req: ["NFR-12", "NFR-13"], level: "Component", technique: "Inspection", title: "the system has no function that lists pictures or gives one to an admin, a moderator or an analyst", input: "every function that the upload part of the system offers; the role table of Increment 3", expected: "no function that lists or searches pictures; every function that reaches a picture takes the owner (browser cookie and account) and nothing else; the role table has no row for seeing other people's pictures" }, async (t) => {
+  tc({ id: "CT-AX-03", req: ["NFR-12", "NFR-13"], level: "Component", technique: "Inspection", title: "the system has no function that lists other people's pictures or gives one to an admin, a moderator or an analyst", input: "every function that the upload part of the system offers; the role table of Increment 3", expected: "no function that lists or searches pictures, except the list of one's OWN unsaved pictures added in the fix round after the live test (listOwnUploads, which takes the owner; its access cases are CT-FL1-08 and CT-FL1-09); every function that reaches a picture takes the owner (browser cookie and account) and nothing else; the role table has no row for seeing other people's pictures" }, async (t) => {
     const names = Object.keys(uploads).filter((k) => typeof (uploads as Record<string, unknown>)[k] === "function").sort();
     const { ROLE_TABLE_3 } = await import("@/services/access");
     t.actual(`functions: ${names.join(", ")}; rows of the role table of Increment 3: ${Object.keys(ROLE_TABLE_3).join(", ")}`);
-    expect(names).toEqual(["attachUploadsToCase", "attachedUploads", "confirmGate", "deleteUpload", "getUpload", "hashOwnerKey", "listReaderLog", "newOwnerKey", "removeExpiredUploads", "storeUpload", "uploadAndRead", "uploadSettings"]);
+    // Changed in the fix round after the live test (problem 1): deleteOwnUploads and listOwnUploads were added, both for the asker's own pictures only.
+    expect(names).toEqual(["attachUploadsToCase", "attachedUploads", "confirmGate", "deleteOwnUploads", "deleteUpload", "getUpload", "hashOwnerKey", "listOwnUploads", "listReaderLog", "newOwnerKey", "removeExpiredUploads", "storeUpload", "uploadAndRead", "uploadSettings"]);
     expect(names.some((n) => /^(list|search|find|all)Uploads?/i.test(n))).toBe(false);
+    expect(names.filter((n) => /^(list|search|find|all)\w*Uploads?$/i.test(n))).toEqual(["listOwnUploads"]);
     // The second part of Increment 3 added rows for one's own cases, account, evidence pack and draft; none is about other people's pictures.
     expect(Object.keys(ROLE_TABLE_3).sort()).toEqual(["account.delete", "case.delete", "case.own", "case.save", "complaint.draft", "evidence.make", "offer.upload", "reader.log.read"]);
     expect(Object.keys(ROLE_TABLE_3).some((k) => /upload\.(list|read|all)|picture/.test(k))).toBe(false);

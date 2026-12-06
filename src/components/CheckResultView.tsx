@@ -2,6 +2,7 @@ import { formatDate } from "@/domain/dates";
 import { formatLicenceNumber } from "@/domain/licenceNumber";
 import { PAYMENT_ROUTES, type ProtectorOffice } from "@/domain/types";
 import type { CheckResult, Finding, VerdictLevel } from "@/engine";
+import { holdsText } from "@/engine/coverage";
 
 const KIND: Record<Finding["kind"], { label: string; box: string; badge: string }> = {
   attention: { label: "Look at this", box: "border-amber-300 bg-amber-50", badge: "bg-amber-200 text-amber-950" },
@@ -68,8 +69,8 @@ export function CheckResultView({ result, tookMs, saved = false }: { result: Che
             <span data-testid="verdict-label">{v.label}</span>
           </h2>
           {result.notice && (
-            <div role="alert" className="mt-3 rounded-lg border-2 border-amber-500 bg-amber-100 px-3 py-2 text-amber-950" data-testid="direct-notice" data-code={result.notice.code}>
-              <p className="font-bold" data-testid="direct-notice-title">{result.notice.title}</p>
+            <div role="alert" className="mt-3 rounded-lg border-2 border-amber-500 bg-amber-100 px-3 py-2 text-amber-950" data-testid={result.notice.code.startsWith("coverage.") ? "coverage-notice" : "direct-notice"} data-code={result.notice.code}>
+              <p className="font-bold" data-testid={result.notice.code.startsWith("coverage.") ? "coverage-notice-title" : "direct-notice-title"}>{result.notice.title}</p>
               <p className="wrap-anywhere mt-1">{result.notice.detail}</p>
             </div>
           )}
@@ -171,6 +172,9 @@ export function CheckResultView({ result, tookMs, saved = false }: { result: Che
           {result.sources.map((s) => (
             <div key={s.source} className="rounded-lg border border-slate-200 px-3 py-2 text-sm" data-source={s.source}>
               <p><span className="font-semibold">{s.label}:</span> collected on <span data-testid="collection-date" data-date={s.collectionDate}>{formatDate(s.collectionDate)}</span>.</p>
+              {s.coverage && !s.coverage.complete && (s.source === "licence_list" || s.source === "foreign_jobs") && (
+                <p className="wrap-anywhere mt-1" data-testid="coverage" data-stored={s.coverage.stored} data-total={s.coverage.statedTotal ?? ""}>{holdsText(s.source, s.coverage)}. Something that is not found here may still be on the Bureau&apos;s own list.</p>
+              )}
               {s.message && <p role="alert" data-testid={s.warning === "very_old" ? "strong-warning" : "warning"} className={`mt-1 rounded px-2 py-1 font-semibold ${s.warning === "very_old" ? "bg-red-100 text-red-900" : "bg-amber-100 text-amber-950"}`}>{s.message}</p>}
             </div>
           ))}

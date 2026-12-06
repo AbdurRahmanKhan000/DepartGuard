@@ -20,8 +20,8 @@ export default defineConfig({
   globalSetup: "./tests/support/e2eGlobalSetup.ts",
   use: { baseURL: `http://localhost:${PORT}`, trace: "off", screenshot: "only-on-failure", launchOptions },
   projects: [
-    { name: "desktop", testMatch: /(0[1-35-9]|11)-.*\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 900 }, launchOptions } },
-    { name: "phone-360", testMatch: /(04|10|12)-.*\.spec\.ts/, dependencies: ["desktop"], use: { ...devices["Desktop Chrome"], viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, launchOptions } },
+    { name: "desktop", testMatch: /(0[1-35-9]|1[1345])-.*\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 900 }, launchOptions } },
+    { name: "phone-360", testMatch: /(04|10|12|16)-.*\.spec\.ts/, dependencies: ["desktop"], use: { ...devices["Desktop Chrome"], viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, launchOptions } },
   ],
   webServer: [
     {
@@ -39,7 +39,7 @@ export default defineConfig({
       url: `http://localhost:${NO_KEY_PORT}/sign-in`,
       reuseExistingServer: false,
       timeout: 180_000,
-      env: { PGLITE_DATA_DIR: noKeyDataDir, DATABASE_URL: "", NODE_ENV: "production", DEPARTGUARD_TEST_READER: "", AI_API_KEY: "", AI_PROVIDER: "", AI_MODEL: "" },
+      env: { PGLITE_DATA_DIR: noKeyDataDir, E2E_LISTS: "as_stated", DATABASE_URL: "", NODE_ENV: "production", DEPARTGUARD_TEST_READER: "", AI_API_KEY: "", AI_PROVIDER: "", AI_MODEL: "" },
       stdout: "pipe", stderr: "pipe",
     },
   ],

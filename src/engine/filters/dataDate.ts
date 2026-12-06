@@ -1,5 +1,6 @@
 /** FR-17, FR-18, NFR-11, NFR-19: data date for each source, age warnings, stored-copy statement. */
 import { daysBetween, formatDate } from "@/domain/dates";
+import { coverageOf } from "../coverage";
 import { SOURCE_LABELS, STORED_COPY_STATEMENT, type CheckFilter, type SourceDate } from "../types";
 
 export const OLD_AFTER_DAYS = 14;
@@ -34,6 +35,7 @@ export const dataDateFilter: CheckFilter = {
       ctx.stop = true;
       return;
     }
-    ctx.result.sources = dates.map((d) => describeSource(d.source, d.collectionDate, ctx.today));
+    // Problem 2: how much of each list is stored travels with the list's date.
+    ctx.result.sources = dates.map((d) => ({ ...describeSource(d.source, d.collectionDate, ctx.today), coverage: coverageOf(d) }));
   },
 };

@@ -108,12 +108,39 @@ export async function historyOf(db: Db, licenceId: number): Promise<LicenceHisto
   }));
 }
 
-/** FR-17: the newest collection date of each official source that has data in the system. */
-export async function newestCollectionDates(db: Db): Promise<{ source: string; collectionDate: string }[]> {
-  const rows = await db.query<{ source: string; collection_date: string }>(
-    `select source, to_char(max(collection_date), 'YYYY-MM-DD') as collection_date
-       from import_record where outcome = 'accepted' group by source
-      order by case source when 'licence_list' then 0 else 1 end, source`,
+/** The stated total of a list: from the accepted page with the newest collection date that states one; ties go to the newest import. */
+const statedTotalOf = (source: string) =>
+  `(select t.stated_total from import_record t where t.source = ${source} and t.outcome = 'accepted' and t.stated_total is not null order by t.collection_date desc, t.id desc limit 1)`;
+const COMPLETE_PERCENT = "(select s.value from check_setting s where s.key = 'coverage.complete_percent')";
+const percent = (v: unknown) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? 100 : Number(v));
+const total = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+
+export type SourceDateRow = { source: string; collectionDate: string; stored: number; statedTotal: number | null; completePercent: number };
+
+/**
+ * FR-17: the newest collection date of each official source that has data in the system.
+ * Fix round, problem 2: the same one query also brings how much of each list is stored (the number of
+ * stored records, the total the Bureau's page stated, and the stored percentage that counts as complete),
+ * so a check sends no more queries than before.
+ */
+export async function newestCollectionDates(db: Db): Promise<SourceDateRow[]> {
+  const rows = await db.query<{ source: string; collection_date: string; stored: number | null; stated_total: number | null; complete_percent: string | number | null }>(
+    `select r.source, to_char(max(r.collection_date), 'YYYY-MM-DD') as collection_date,
+            case r.source when 'licence_list' then (select count(*)::int from licence) when 'foreign_jobs' then (select count(*)::int from foreign_job) end as stored,
+            ${statedTotalOf("r.source")} as stated_total,
+            ${COMPLETE_PERCENT} as complete_percent
+       from import_record r where r.outcome = 'accepted' and r.source in ('licence_list', 'foreign_jobs') group by r.source
+      order by case r.source when 'licence_list' then 0 else 1 end, r.source`,
   );
-  return rows.map((r) => ({ source: r.source, collectionDate: r.collection_date }));
+  return rows.map((r) => ({ source: r.source, collectionDate: r.collection_date, stored: Number(r.stored ?? 0), statedTotal: total(r.stated_total), completePercent: percent(r.complete_percent) }));
+}
+
+/** How much of each of the two lists is stored, whether or not anything was imported (for the admin's page). One query. */
+export async function coverageFigures(db: Db): Promise<{ source: "licence_list" | "foreign_jobs"; stored: number; statedTotal: number | null; completePercent: number }[]> {
+  const rows = await db.query<{ source: "licence_list" | "foreign_jobs"; stored: number; stated_total: number | null; complete_percent: string | number | null }>(
+    `select 'licence_list' as source, (select count(*)::int from licence) as stored, ${statedTotalOf("'licence_list'")} as stated_total, ${COMPLETE_PERCENT} as complete_percent
+     union all
+     select 'foreign_jobs', (select count(*)::int from foreign_job), ${statedTotalOf("'foreign_jobs'")}, ${COMPLETE_PERCENT}`,
+  );
+  return rows.map((r) => ({ source: r.source, stored: Number(r.stored), statedTotal: total(r.stated_total), completePercent: percent(r.complete_percent) }));
 }

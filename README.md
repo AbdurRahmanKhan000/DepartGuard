@@ -116,6 +116,19 @@ Every test case writes its input, expected result, actual result and pass/fail t
 
 All agents in `tests/fixtures` are invented. No real Bureau data is kept in this repository.
 
+## Fix round of 6 December 2026 (after the live test)
+
+Run `npm run db:migrate` once after updating. It applies `0007_fix_live_coverage.sql`, `0008_fix_live_wording_matching.sql` and `0009_fix_live_uploads.sql`. They change no stored offer, case or account and may be run on a database that holds data. Then upload one page of each Bureau list again, so that the totals of the lists become known.
+
+- **How much of a list is stored.** Each saved Bureau page states the size of its whole list ("Showing 1 - 50 licences of the total 5357 licences"). The import stores that total, and the page **Import records** shows how much of each list is stored. While a list is not complete, or its total is not known, something that is not found on it is reported as "could not be confirmed" (a Caution weight) with a notice at the top of the result, and no complaint draft is made for "no licence found". When the whole list is stored, "No licence was found for this agent" is the Danger rule as before. The share that counts as complete is the stored setting `coverage.complete_percent` (100).
+- **Files.** A file that is neither list is recorded as "Not recognised".
+- **Warning phrases.** Phrases are rows of `warning_phrase`; a phrase may hold the mark `{n}` for a number. Other spellings, number words, the words that deny a phrase ("no", "nahi") and the word forms of agency names ("Agency" / "Agencies") are rows of `word_rule`. The reach of a denial word is `wording.negation_words_before` (4) and `wording.negation_words_after` (2) in `check_setting`. A phrase that the offer denies ("there is no visa guarantee") is not counted; the result names it as information. No native reader has checked the Urdu and Roman Urdu rows yet.
+- **Licence numbers** may be typed number first (0008 / RWP) or zone first (RWP 0008, GRT 5).
+- **Stored pictures.** The offer form lists your own pictures that are not saved in a case (at most 6, each removed after 24 hours). You can use one with a check or remove it.
+- **Evidence pack size.** `pack.max_bytes` (4,000,000) and `pack.picture_target_bytes` (1,000,000) are stored settings. A picture that does not fit is listed in the pack, not placed.
+- **Sign out** is a plain form (POST `/api/sign-out`); it works without scripts.
+- **Picture reading record.** It also lists uploads refused at the picture limit. "The service returned N of 12 values" counts what the service read, not the boxes filled in the form.
+
 ## Folders
 
 | Folder | What is in it |

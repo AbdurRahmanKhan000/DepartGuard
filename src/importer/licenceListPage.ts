@@ -8,6 +8,7 @@ import type { AnyNode } from "domhandler";
 import { parseBureauDate } from "@/domain/dates";
 import { clean } from "@/domain/text";
 import { LICENCE_STATUSES, type BranchOffice, type LicenceStatus } from "@/domain/types";
+import { readStatedTotal } from "./statedTotal";
 import type { LicenceRow, OfficialPageReader, PageReadResult, RejectedRow } from "./types";
 
 export const EXPECTED_COLUMNS = [
@@ -175,7 +176,7 @@ export const licenceListPageReader: OfficialPageReader = {
         if ("reason" in out) rejected.push(out);
         else rows.push(out);
       });
-      return { recognised: true, rows, rejected };
+      return { recognised: true, rows, rejected, statedTotal: readStatedTotal($, "licences") };
     } catch {
       return { recognised: false, reason: "The file could not be read as a web page." };
     }

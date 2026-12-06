@@ -1,5 +1,16 @@
-/** FR-12: find a licence record by its exact licence number. */
+/**
+ * FR-12: find a licence record by its exact licence number.
+ *
+ * A number that is not found (fix round after the live test, problem 2):
+ *   stored licence list complete      -> "No licence found with this number"        (number.not_found)
+ *   stored licence list not complete  -> "This licence number could not be confirmed" (number.not_confirmed):
+ *                                        the licence may be on a page that has not been uploaded.
+ * When the check then reports that no licence was found for the agent, that one reason carries the number
+ * too and this finding is taken out again (problem 5d; see agentOutcome.ts).
+ */
+import { formatDate } from "@/domain/dates";
 import { formatLicenceNumber, parseLicenceNumber } from "@/domain/licenceNumber";
+import { holdsText, notComplete } from "../coverage";
 import type { CheckFilter } from "../types";
 
 export const exactNumberFilter: CheckFilter = {
@@ -50,14 +61,29 @@ export const exactNumberFilter: CheckFilter = {
     }
     // Not found. If the zone was given, say whether the number exists under another zone.
     const elsewhere = parsed.zoneCode ? await ctx.data.licencesByNumber(parsed.number, null) : [];
+    if (elsewhere.length > 0) {
+      ctx.scratch.numberElsewhere = `The number ${parsed.number} is on the list under a different zone: ${elsewhere.map((l) => `${formatLicenceNumber(l.licenceNumber, l.zoneCode)} (${l.title ?? "title not given"})`).join(", ")}.`;
+    }
+    const source = ctx.result.sources.find((s) => s.source === "licence_list");
+    if (source && notComplete(source.coverage)) {
+      ctx.result.findings.push({
+        code: "number.not_confirmed", requirement: "FR-12", kind: "attention",
+        title: "This licence number could not be confirmed",
+        basis: `${source.label}, collected on ${formatDate(source.collectionDate)}, of which only a part is stored`,
+        detail:
+          `The licence number "${entered}" is not among the licences this system holds. ${holdsText("licence_list", source.coverage)}, so a licence that is not among them may still exist.` +
+          (ctx.scratch.numberElsewhere ? ` ${ctx.scratch.numberElsewhere}` : "") +
+          " Check that the number was copied correctly, ask the agent to show the licence itself, and check the number with the Bureau or at a Protector of Emigrants office.",
+        facts: [{ label: "Licence number", entered, official: "not among the stored licences" }],
+      });
+      return;
+    }
     ctx.result.findings.push({
       code: "number.not_found", requirement: "FR-12", kind: "attention",
       title: "No licence found with this number",
       detail:
         `The licence number "${entered}" is not on the stored copy of the Bureau's list of licensed overseas employment promoters.` +
-        (elsewhere.length > 0
-          ? ` The number ${parsed.number} is on the list under a different zone: ${elsewhere.map((l) => `${formatLicenceNumber(l.licenceNumber, l.zoneCode)} (${l.title ?? "title not given"})`).join(", ")}.`
-          : "") +
+        (ctx.scratch.numberElsewhere ? ` ${ctx.scratch.numberElsewhere}` : "") +
         " Check that the number was copied correctly, and ask the agent to show the licence itself.",
       facts: [{ label: "Licence number", entered, official: "not on the list" }],
     });

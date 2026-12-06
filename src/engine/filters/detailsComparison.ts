@@ -1,5 +1,5 @@
 /** FR-16: compare the entered agent name, phone number and office city with the matched licence's official record. */
-import { licenceCities, licenceCityMatches, licenceNameCloseness, licencePhoneMatches, allPhones } from "../compare";
+import { licenceCities, licenceCityMatches, licenceNameCloseness, licencePhoneMatches, allPhones, nameWordForms } from "../compare";
 import type { CheckFilter, Finding } from "../types";
 
 export const detailsComparisonFilter: CheckFilter = {
@@ -16,7 +16,7 @@ export const detailsComparisonFilter: CheckFilter = {
     const officialNames = [l.title, l.proprietor].filter(Boolean).join(" / ") || "not given";
     if (!agentName) {
       push({ code: "compare.name.not_checked", kind: "not_checked", title: "Agent name: not checked", detail: "No agent name was entered, so it was not compared with the official record.", facts: [{ label: "Agent name", entered: "not given", official: officialNames }] });
-    } else if (licenceNameCloseness(agentName, l, true).close) {
+    } else if (licenceNameCloseness(agentName, l, true, await nameWordForms(ctx.data)).close) {
       push({ code: "compare.name.matches", kind: "matches", title: "Agent name: matches the official record", detail: `The name you entered agrees with the licence title or the proprietor name on the official record.`, facts: [{ label: "Agent name", entered: agentName, official: officialNames }] });
     } else {
       push({ code: "compare.name.mismatch", kind: "attention", title: "Agent name: does not match the official record", detail: `The name you entered is different from the licence title and the proprietor name recorded for this licence. A licence number can be borrowed or copied; ask the agent why the name differs.`, facts: [{ label: "Agent name", entered: agentName, official: officialNames }] });
