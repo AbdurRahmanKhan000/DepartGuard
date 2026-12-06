@@ -297,9 +297,9 @@ describe("Data date, stored-copy statement, repeatability (FR-17, FR-18, NFR-05,
     expect(bad).toEqual([]);
     expect(seen.size).toBeGreaterThanOrEqual(22);
   });
-  tc({ id: "UT-DD-06", req: ["FR-12", "FR-13", "FR-14", "FR-15", "FR-16", "FR-17"], level: "Unit", technique: "Requirements-based", title: "Increment 1 line of checks holds exactly the six checks, in order", input: "the pipeline", expected: "data date, exact licence number, closest licensed matches, possible copycat, licence status, comparison with the official record" }, (t) => {
+  tc({ id: "UT-DD-06", req: ["FR-12", "FR-13", "FR-14", "FR-15", "FR-16", "FR-17", "FR-21", "FR-25", "FR-29", "FR-32", "FR-76"], level: "Unit", technique: "Requirements-based", title: "the line of checks holds the six checks of Increment 1 and the six of Increment 2, in order", input: "the pipeline", expected: "data date, direct offer, exact licence number, closest licensed matches, possible copycat, licence status, comparison with the official record, no licence found, permission, money, verdict, guidance" }, (t) => {
     const names = INCREMENT_1_PIPELINE.map((f) => f.name).join(", ");
     t.actual(names);
-    expect(names).toBe("data date, exact licence number, closest licensed matches, possible copycat, licence status, comparison with the official record");
+    expect(names).toBe("data date, direct offer, exact licence number, closest licensed matches, possible copycat, licence status, comparison with the official record, no licence found, permission, money, verdict, guidance");
   });
 });

@@ -7,6 +7,7 @@ import type { Account } from "@/services/accountService";
 import { damagedRowPage, firstValidOnPage1, goodPage, invalidFiles, specialPage, statusChangedPage } from "../support/fixtureSet";
 import { bytes, renderPage, renderRow, syntheticLicence } from "../support/syntheticPages";
 import { asActor, freshDb, makeAccount } from "../support/testDb";
+import { countingDb } from "../support/countingDb";
 import { tc } from "../support/tc";
 
 const TODAY = "2026-12-05";
@@ -245,5 +246,54 @@ describe("Import of official files (FR-01 to FR-07)", () => {
     expect(await findByNumber(d, 2075, null)).toHaveLength(0);
     expect(await countLicences(d)).toBe(149);
     await d.close();
+  });
+
+  tc({ id: "CT-IM-26", req: ["FR-03", "FR-04", "FR-05", "NFR-10"], level: "Component", technique: "Boundary value analysis", title: "a page is stored with a small, fixed number of database queries, whatever the number of rows (defect D-05)", input: "a page of 50 new licences; the same page again; the page with one status changed; a page of 5 new licences; a page of 1 new licence. Queries counted by a wrapper round the database", expected: "at most 12 queries for each page (169 before the change for 50 new rows); 50, 5 and 1 new rows take the same number of queries; counts 50 added / 50 unchanged / 1 updated + 49 unchanged" }, async (t) => {
+    const d = await freshDb();
+    const a = await makeAccount(d, "admin");
+    const c = countingDb(d);
+    const run = async (file: { name: string; bytes: Uint8Array }, date = TODAY) => {
+      c.reset();
+      const res = await importOfficialFiles(c.db, { actor: asActor(a), files: [file], collectionDate: date, today: TODAY });
+      return { queries: c.count(), f: res.files[0] };
+    };
+    const few = (n: number, from: number) => ({ name: `few-${n}.html`, bytes: bytes(renderPage(Array.from({ length: n }, (_, i) => renderRow(syntheticLicence(from + i))))) });
+    const first = await run(goodPage(1), "2026-12-04");
+    const again = await run(goodPage(1), "2026-12-04");
+    const changed = await run(statusChangedPage(), TODAY);
+    const five = await run(few(5, 7001));
+    const one = await run(few(1, 7101));
+    t.actual(`50 new rows: ${first.queries} queries; same page again: ${again.queries}; one status changed: ${changed.queries}; 5 new rows: ${five.queries}; 1 new row: ${one.queries}. Counts: ${[first, again, changed].map((x) => `+${x.f.rowsAdded} ~${x.f.rowsUpdated} =${x.f.rowsUnchanged}`).join(", ")}`);
+    expect([first.f.rowsAdded, again.f.rowsUnchanged, changed.f.rowsUpdated, changed.f.rowsUnchanged]).toEqual([50, 50, 1, 49]);
+    for (const x of [first, again, changed, five, one]) expect(x.queries).toBeLessThanOrEqual(12);
+    // Rows with no branch office need one query fewer; apart from that the number does not grow with the rows.
+    expect(Math.abs(first.queries - five.queries)).toBeLessThanOrEqual(1);
+    expect(Math.abs(five.queries - one.queries)).toBeLessThanOrEqual(1);
+    await d.close();
+  });
+
+  tc({ id: "CT-IM-27", req: ["FR-01", "FR-04", "FR-05"], level: "Component", technique: "Equivalence partitioning", title: "storing a page in batches gives exactly the records that storing it row by row gives (defect D-05)", input: "pages 1, 2 and the special page, then page 1 with a status changed, imported into two empty databases: one normally (batches), one made to fall back to row by row (a failing first batch)", expected: "the licence, branch office and history tables of the two databases hold the same values, and the file summaries are equal" }, async (t) => {
+    const batch = await freshDb();
+    const slow = await freshDb();
+    const files = [goodPage(1), goodPage(2), specialPage()];
+    const dump = async (d: Db) => JSON.stringify(await d.query(
+      `select l.licence_number, l.zone_code, l.title, l.title_norm, l.proprietor, l.proprietor_norm, l.status, l.expiry_date::text, l.head_office_address, l.head_office_city, l.phones::text, l.collection_date::text,
+              (select coalesce(jsonb_agg(jsonb_build_array(b.position, b.address, b.city, b.phones) order by b.position), '[]')::text from branch_office b where b.licence_id = l.id) as branches,
+              (select coalesce(jsonb_agg(h.previous order by h.id), '[]')::text from licence_history h where h.licence_id = l.id) as history
+         from licence l order by l.licence_number, l.zone_code`));
+    const summary = (r: Awaited<ReturnType<typeof importOfficialFiles>>) => r.files.map((f) => [f.fileName, f.outcome, f.rowsRead, f.rowsAdded, f.rowsUpdated, f.rowsUnchanged, f.rowsRejected]);
+    const a1 = await makeAccount(batch, "admin");
+    const a2 = await makeAccount(slow, "admin");
+    // In the second database every statement that adds more than one licence fails, so the service falls back to one row at a time.
+    await slow.exec(`create function one_row_only() returns trigger language plpgsql as $$ begin if (select count(*) from changed) > 1 then raise exception 'batch refused for the test'; end if; return null; end $$;
+                     create trigger one_row_ins after insert on licence referencing new table as changed for each statement execute function one_row_only();`);
+    const r1 = [await upload(files, "2026-12-04", batch, a1), await upload([statusChangedPage()], TODAY, batch, a1)];
+    const r2 = [await upload(files, "2026-12-04", slow, a2), await upload([statusChangedPage()], TODAY, slow, a2)];
+    const [d1, d2] = [await dump(batch), await dump(slow)];
+    t.actual(`batches: ${JSON.stringify(r1.map(summary))}; row by row: ${JSON.stringify(r2.map(summary))}; stored values equal: ${d1 === d2} (${d1.length} characters compared)`);
+    expect(r1.map(summary)).toEqual(r2.map(summary));
+    expect(d1).toBe(d2);
+    expect(r1[1].files[0].rowsUpdated).toBe(1);
+    await batch.close(); await slow.close();
   });
 });

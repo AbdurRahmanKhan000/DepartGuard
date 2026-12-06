@@ -25,7 +25,7 @@ export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const key = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
 const EXPECTED_KEYS = EXPECTED_COLUMNS.map(key);
 
-function looksLikeText(bytes: Uint8Array): boolean {
+export function looksLikeText(bytes: Uint8Array): boolean {
   const n = Math.min(bytes.length, 4096);
   let odd = 0;
   for (let i = 0; i < n; i++) {
@@ -154,14 +154,14 @@ export const licenceListPageReader: OfficialPageReader = {
         return { recognised: false, reason: "No licence table found: the page has tables, but none is the Bureau's licence list." };
       }
       if (best.missing.length > 0) {
-        return { recognised: false, reason: `Expected columns missing from the licence table: ${best.missing.join(", ")}.` };
+        return { recognised: false, ownPage: true, reason: `Expected columns missing from the licence table: ${best.missing.join(", ")}.` };
       }
       const headerOrder = $(best.table).find("tr").first().find("th,td").toArray().map((c) => key($(c).text()));
       if (EXPECTED_KEYS.some((k, i) => headerOrder[i] !== k)) {
-        return { recognised: false, reason: "The licence table's columns are not in the Bureau's usual order, so the page cannot be read reliably." };
+        return { recognised: false, ownPage: true, reason: "The licence table's columns are not in the Bureau's usual order, so the page cannot be read reliably." };
       }
       const trs = $(best.table).find("tr").toArray().filter((tr) => $(tr).children("td").length > 0);
-      if (trs.length === 0) return { recognised: false, reason: "The licence table on this page has no licence rows." };
+      if (trs.length === 0) return { recognised: false, ownPage: true, reason: "The licence table on this page has no licence rows." };
 
       const rows: LicenceRow[] = [];
       const rejected: RejectedRow[] = [];

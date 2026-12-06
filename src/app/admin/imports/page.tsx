@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { getDb } from "@/data/db";
+import { countForeignJobs } from "@/data/foreignJobRepo";
 import { countLicences } from "@/data/licenceRepo";
 import { formatDate } from "@/domain/dates";
 import { SOURCE_LABELS } from "@/engine/types";
@@ -13,11 +14,11 @@ export default async function ImportsPage() {
   const g = await gate("import.read");
   if ("refused" in g) return g.refused;
   const db = await getDb();
-  const [records, licences] = await Promise.all([listImportRecords(db, g.account.role), countLicences(db)]);
+  const [records, licences, jobs] = await Promise.all([listImportRecords(db, g.account.role), countLicences(db), countForeignJobs(db)]);
   return (
     <div>
       <h1 className="text-2xl font-bold">Import records</h1>
-      <p className="mt-2 text-slate-700" data-testid="licence-count" data-count={licences}>{licences.toLocaleString("en")} licences are stored. The newest {records.length} import records are shown, newest first.</p>
+      <p className="mt-2 text-slate-700" data-testid="licence-count" data-count={licences}>{licences.toLocaleString("en")} licences and <span data-testid="job-count" data-count={jobs}>{jobs.toLocaleString("en")}</span> approved foreign job lines are stored. The newest {records.length} import records are shown, newest first.</p>
       {records.length === 0 ? (
         <p className="card mt-4">Nothing has been imported yet.</p>
       ) : (
@@ -32,7 +33,7 @@ export default async function ImportsPage() {
               {records.map((r) => (
                 <tr key={r.id} className="border-b border-slate-200 align-top" data-testid="import-record" data-outcome={r.outcome}>
                   <td className="py-2 pr-3 whitespace-nowrap" data-imported={r.importedAt}>{formatDate(r.importedAt.slice(0, 10))}, {r.importedAt.slice(11)}</td>
-                  <td className="py-2 pr-3">{r.source === "licence_list" ? "Licence list" : SOURCE_LABELS[r.source] ?? r.source}</td>
+                  <td className="py-2 pr-3">{r.source === "licence_list" ? "Licence list" : r.source === "foreign_jobs" ? "Foreign jobs" : SOURCE_LABELS[r.source] ?? r.source}</td>
                   <td className="py-2 pr-3 whitespace-nowrap" data-collection={r.collectionDate}>{formatDate(r.collectionDate)}</td>
                   <td className="wrap-anywhere py-2 pr-3 font-medium">{r.fileName}</td>
                   <td className="wrap-anywhere py-2 pr-3">{r.adminName}</td>

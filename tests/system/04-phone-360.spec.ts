@@ -61,3 +61,24 @@ ptc({ id: "ST-P4", req: ["NFR-14"], level: "System", technique: "Guideline-based
   t.actual(small.length === 0 ? "all at least 40 px high" : JSON.stringify(small));
   expect(small).toEqual([]);
 });
+
+ptc({ id: "ST-P5", req: ["NFR-14", "FR-28", "FR-30", "FR-33", "FR-77"], level: "System", technique: "Use-case / scenario", title: "phone 360 px: a full result with verdict, reasons, legal fees, questions and offices", input: "360 x 740 px screen with touch; licence 9002/LHR (Expired), permission 7700001, Rs 600,000 in cash without a receipt, district Not given", expected: "Danger is shown with its reasons; the verdict, the reasons, the fee table and the list of 13 offices fit the width with no sideways scrolling" }, async ({ page, t }) => {
+  await page.goto("/");
+  await page.fill("#licenceNumber", "9002/LHR");
+  await page.fill("#permissionNumber", "7700001");
+  await page.fill("#amountAsked", "600000");
+  await page.selectOption("#paymentRoute", { label: "Cash without a receipt" });
+  await page.selectOption("#district", "");
+  await page.getByRole("button", { name: "Check this offer" }).click();
+  await expect(page.getByTestId("verdict")).toBeVisible();
+  const overflow = await noOverflow(page);
+  await shot(page, "40-phone-360-verdict-result");
+  const level = await page.getByTestId("verdict").getAttribute("data-level");
+  const reasons = await page.getByTestId("reason").count();
+  const offices = await page.getByTestId("office").count();
+  t.actual(`verdict ${level}; ${reasons} reasons; ${offices} offices listed; sideways overflow ${overflow} px`);
+  expect(level).toBe("danger");
+  expect(reasons).toBeGreaterThanOrEqual(3);
+  expect(offices).toBe(13);
+  expect(overflow).toBeLessThanOrEqual(0);
+});

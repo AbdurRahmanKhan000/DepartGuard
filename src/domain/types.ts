@@ -62,3 +62,48 @@ export type Offer = {
   district: string | null;
   offerText: string | null;
 };
+
+/** One approved foreign job line of a Bureau permission (FR-19). A field the Bureau left empty is null. */
+export type ForeignJob = {
+  id: number;
+  permissionNumber: string;
+  jobTitle: string | null;
+  jobsAvailable: number | null;
+  jobsTotal: number | null;
+  salaryText: string | null;
+  salaryMin: number | null;
+  salaryMax: number | null;
+  salaryCurrency: string | null;
+  placeOfDuty: string | null;
+  country: string | null;
+  grantDate: IsoDate | null;
+  /** The licence that holds the permission, as the foreign jobs page writes it. */
+  oepLicenceNumber: number | null;
+  oepZoneName: string | null;
+  /** The zone code of that zone name, when the zone table knows it; otherwise null. */
+  oepZoneCode: string | null;
+  oepName: string | null;
+  collectionDate: IsoDate;
+};
+
+export type LegalFeeKind = "agent" | "agent_processing" | "direct";
+
+/** One legal fee item, a stored setting (FR-24). */
+export type LegalFee = { kind: LegalFeeKind; code: string; label: string; amount: number; lastConfirmed: IsoDate };
+
+/** The weight of one flag, a stored setting (FR-28, FR-29). */
+export type ScoringRule = { flagCode: string; points: number; hardRule: boolean };
+
+export type VerdictSettings = {
+  rules: ScoringRule[];
+  /** Point total at or above which the verdict is "Danger". */
+  dangerPoints: number;
+  /** Points for a flag that has no rule of its own. */
+  unlistedFlagPoints: number;
+  /** A promised salary within this percentage of the permission salary is treated as the same. */
+  salaryTolerancePercent: number;
+};
+
+export type GuidanceItem = { kind: "question" | "document"; appliesTo: "agent" | "direct" | "all"; text: string };
+
+export type ProtectorOffice = { name: string; city: string; address: string | null; phone: string | null; email: string | null; note: string | null };

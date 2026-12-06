@@ -1,4 +1,5 @@
 /** Applies the SQL migrations in db/migrations to the database. Run: npm run db:migrate */
+import "./loadEnv";
 import { getDb, migrate } from "../src/data/db";
 
 async function main() {

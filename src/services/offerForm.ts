@@ -28,7 +28,9 @@ export function readOfferForm(input: OfferFormInput): { ok: true; offer: Offer }
   const errors: OfferFormErrors = {};
   const agentName = short(input.agentName);
   const licenceNumber = short(input.licenceNumber);
-  if (!agentName && !licenceNumber) errors.form = "Enter the agent's name or the licence number. At least one of the two is needed to check the offer.";
+  const direct = input.offerType === "direct";
+  // FR-76: a direct offer has no agent, so neither the name nor the licence number is asked of it.
+  if (!direct && !agentName && !licenceNumber) errors.form = "Enter the agent's name or the licence number. At least one of the two is needed to check an offer made through an agent.";
   const promisedSalary = readAmount(input.promisedSalary);
   if (promisedSalary === undefined) errors.promisedSalary = "Enter the promised salary as a number, for example 2500.";
   const amountAsked = readAmount(input.amountAsked);

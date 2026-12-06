@@ -1,7 +1,7 @@
 import { formatDate } from "@/domain/dates";
 import { formatLicenceNumber } from "@/domain/licenceNumber";
-import { PAYMENT_ROUTES } from "@/domain/types";
-import type { CheckResult, Finding } from "@/engine";
+import { PAYMENT_ROUTES, type ProtectorOffice } from "@/domain/types";
+import type { CheckResult, Finding, VerdictLevel } from "@/engine";
 
 const KIND: Record<Finding["kind"], { label: string; box: string; badge: string }> = {
   attention: { label: "Look at this", box: "border-amber-300 bg-amber-50", badge: "bg-amber-200 text-amber-950" },
@@ -10,12 +10,29 @@ const KIND: Record<Finding["kind"], { label: string; box: string; badge: string 
   not_checked: { label: "Not checked", box: "border-slate-300 bg-slate-50", badge: "bg-slate-200 text-slate-900" },
 };
 
+const VERDICT: Record<VerdictLevel, { box: string; mark: string; sign: string }> = {
+  danger: { box: "border-red-400 bg-red-50 text-red-950", mark: "bg-red-700 text-white", sign: "!" },
+  caution: { box: "border-amber-400 bg-amber-50 text-amber-950", mark: "bg-amber-500 text-amber-950", sign: "?" },
+  no_red_flags: { box: "border-slate-400 bg-slate-50 text-slate-900", mark: "bg-slate-600 text-white", sign: "i" },
+};
+
+function Office({ office }: { office: ProtectorOffice }) {
+  return (
+    <div className="text-sm" data-testid="office">
+      <p className="font-semibold">{office.name}</p>
+      {office.address && <p className="wrap-anywhere">{office.address}</p>}
+      {office.phone && <p className="wrap-anywhere">Telephone: {office.phone}</p>}
+      {office.email && <p className="wrap-anywhere">E-mail: {office.email}</p>}
+      {office.note && <p className="wrap-anywhere text-slate-700">{office.note}</p>}
+    </div>
+  );
+}
+
 const notGiven = (v: string | number | null | undefined) => (v === null || v === undefined || v === "" ? "not given" : String(v));
 
 export function CheckResultView({ result, tookMs }: { result: CheckResult; tookMs: number | null }) {
   const o = result.offer;
   const route = PAYMENT_ROUTES.find((r) => r.value === o.paymentRoute)?.label;
-  const attention = result.findings.filter((f) => f.kind === "attention").length;
   const offerRows: [string, string][] = [
     ["Agent or agency name", notGiven(o.agentName)], ["Licence number", notGiven(o.licenceNumber)], ["Agent's phone number", notGiven(o.phone)],
     ["City of the agent's office", notGiven(o.officeCity)], ["Country of the job", notGiven(o.destinationCountry)], ["Job title", notGiven(o.jobTitle)],
@@ -24,20 +41,120 @@ export function CheckResultView({ result, tookMs }: { result: CheckResult; tookM
     ["Kind of offer", o.offerType === "direct" ? "direct from the employer" : "through an agent"], ["Your district", notGiven(o.district)], ["Words of the offer", notGiven(o.offerText)],
   ];
 
+  const v = result.verdict;
+  const rupees = (n: number) => `Rs ${n.toLocaleString("en")}`;
+
   return (
     <section aria-labelledby="result-heading" className="space-y-4" data-testid="result" data-took-ms={tookMs ?? ""}>
-      <div className="card">
-        <h2 id="result-heading" className="text-xl font-bold">What was found</h2>
-        {!result.ran ? (
+      {!result.ran || !v ? (
+        <div className="card">
+          <h2 id="result-heading" className="text-xl font-bold">The check could not be made</h2>
           <p role="alert" className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2" data-testid="not-run">{result.notRunReason}</p>
-        ) : (
-          <p className="mt-1 text-slate-700" data-testid="summary">
-            {attention === 0 ? "Nothing in these checks needs a second look." : `${attention} ${attention === 1 ? "finding needs" : "findings need"} a second look.`} These are findings only. This version does not give an overall verdict on the offer.
-          </p>
-        )}
-        <div className="mt-3 space-y-2" data-testid="data-dates">
+        </div>
+      ) : (
+        <div className={`rounded-xl border-2 px-4 py-4 ${VERDICT[v.level].box}`} data-testid="verdict" data-level={v.level} data-points={v.points} data-decided-by={v.decidedBy}>
+          <p className="text-sm font-semibold uppercase tracking-wide">Result of the checks</p>
+          <h2 id="result-heading" className="mt-1 flex flex-wrap items-center gap-3 text-2xl font-extrabold">
+            <span aria-hidden="true" className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg ${VERDICT[v.level].mark}`}>{VERDICT[v.level].sign}</span>
+            <span data-testid="verdict-label">{v.label}</span>
+          </h2>
+          <p className="mt-2" data-testid="summary">{v.summary}</p>
+        </div>
+      )}
+
+      {v && result.flags.length > 0 && (
+        <div className="card" data-testid="reasons">
+          <h3 className="text-lg font-bold">Why: {result.flags.length === 1 ? "the reason" : `the ${result.flags.length} reasons`}</h3>
+          <ol className="mt-2 space-y-3">
+            {result.flags.map((f, i) => (
+              <li key={`${f.code}-${i}`} className="rounded-lg border border-slate-200 px-3 py-2" data-testid="reason" data-code={f.code} data-hard={f.hardRule ? "yes" : "no"} data-points={f.points}>
+                <p className="font-bold">{i + 1}. {f.title}</p>
+                <p className="wrap-anywhere mt-1 text-[0.9375rem]">{f.detail}</p>
+                <p className="wrap-anywhere mt-1 text-sm text-slate-700"><span className="font-semibold">Based on:</span> <span data-testid="reason-basis">{f.basis}</span>.</p>
+                <p className="mt-1 text-sm text-slate-700">{f.hardRule ? "This alone gives the result Danger." : `Weight: ${f.points} of the ${v.dangerPoints} points that give the result Danger.`}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
+      {v && result.notMade.length > 0 && (
+        <div className="card" data-testid="not-made">
+          <h3 className="text-lg font-bold">Checks that were not made</h3>
+          <p className="hint">These checks need a detail that was not given. They are not counted for or against the offer.</p>
+          <ul className="mt-2 space-y-2">
+            {result.notMade.map((n, i) => (
+              <li key={`${n.code}-${i}`} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2" data-testid="not-made-item" data-code={n.code}>
+                <p className="font-semibold">{n.title}</p>
+                <p className="wrap-anywhere text-sm text-slate-700">{n.detail}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {v && result.legalFees && (
+        <div className="card" data-testid="legal-fees">
+          <h3 className="text-lg font-bold">The legal fees for {result.legalFees.kind === "direct" ? "a direct offer" : "an offer through an agent"}</h3>
+          <table className="mt-2 w-full text-sm">
+            <tbody>
+              {result.legalFees.items.map((f) => (
+                <tr key={f.code} className="border-b border-slate-200" data-testid="fee-item">
+                  <th scope="row" className="py-1 pr-3 text-left font-normal">{f.label}</th>
+                  <td className="py-1 text-right tabular-nums">{rupees(f.amount)}</td>
+                </tr>
+              ))}
+              <tr>
+                <th scope="row" className="py-1 pr-3 text-left font-bold">Total</th>
+                <td className="py-1 text-right font-bold tabular-nums" data-testid="fee-total">{rupees(result.legalFees.total)}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p className="hint mt-2">Last confirmed on <span data-testid="fee-confirmed" data-date={result.legalFees.lastConfirmed}>{formatDate(result.legalFees.lastConfirmed)}</span>. The air ticket, the medical test and the visa may be charged at their actual cost, each with a receipt. Nothing else may be charged.</p>
+        </div>
+      )}
+
+      {v && (result.guidance.questions.length > 0 || result.guidance.documents.length > 0) && (
+        <div className="card" data-testid="guidance">
+          <h3 className="text-lg font-bold">Before you pay anything</h3>
+          {result.guidance.questions.length > 0 && (
+            <>
+              <p className="mt-2 font-semibold">Ask these questions</p>
+              <ul className="mt-1 list-disc space-y-1 pl-5">{result.guidance.questions.map((q) => <li key={q} data-testid="question">{q}</li>)}</ul>
+            </>
+          )}
+          {result.guidance.documents.length > 0 && (
+            <>
+              <p className="mt-3 font-semibold">Demand these documents</p>
+              <ul className="mt-1 list-disc space-y-1 pl-5">{result.guidance.documents.map((d) => <li key={d} data-testid="document">{d}</li>)}</ul>
+            </>
+          )}
+        </div>
+      )}
+
+      {v && result.offices.all.length > 0 && (
+        <div className="card" data-testid="offices">
+          <h3 className="text-lg font-bold">Protector of Emigrants office</h3>
+          {result.offices.forDistrict ? (
+            <div data-testid="office-for-district">
+              <p className="hint">The office for {result.offices.district}, where an offer can be checked in person.</p>
+              <Office office={result.offices.forDistrict} />
+            </div>
+          ) : (
+            <div data-testid="office-list">
+              <p className="hint">{result.offices.district ? `The office for ${result.offices.district} is not recorded in this system yet.` : "You did not give your district."} These are all the offices; an offer can be checked in person at any of them.</p>
+              <ul className="mt-2 divide-y divide-slate-200">{result.offices.all.map((o) => <li key={o.name} className="py-2"><Office office={o} /></li>)}</ul>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="card">
+        <h3 className="text-lg font-bold">The official records used</h3>
+        {result.ran && result.sources.length === 0 && <p className="hint" data-testid="no-sources">No official list was used for this check.</p>}
+        <div className="mt-2 space-y-2" data-testid="data-dates">
           {result.sources.map((s) => (
-            <div key={s.source} className="rounded-lg border border-slate-200 px-3 py-2 text-sm">
+            <div key={s.source} className="rounded-lg border border-slate-200 px-3 py-2 text-sm" data-source={s.source}>
               <p><span className="font-semibold">{s.label}:</span> collected on <span data-testid="collection-date" data-date={s.collectionDate}>{formatDate(s.collectionDate)}</span>.</p>
               {s.message && <p role="alert" data-testid={s.warning === "very_old" ? "strong-warning" : "warning"} className={`mt-1 rounded px-2 py-1 font-semibold ${s.warning === "very_old" ? "bg-red-100 text-red-900" : "bg-amber-100 text-amber-950"}`}>{s.message}</p>}
             </div>
@@ -45,6 +162,8 @@ export function CheckResultView({ result, tookMs }: { result: CheckResult; tookM
         </div>
         <p className="mt-3 text-sm text-slate-700" data-testid="statement">{result.statement}</p>
       </div>
+
+      {result.findings.length > 0 && <h3 className="px-1 text-lg font-bold">Every check, one by one</h3>}
 
       {result.findings.length > 0 && (
         <ol className="space-y-3" aria-label="Findings">
@@ -55,6 +174,7 @@ export function CheckResultView({ result, tookMs }: { result: CheckResult; tookM
                 <span className="font-bold">{f.title}</span>
               </p>
               <p className="wrap-anywhere mt-1 text-[0.9375rem]">{f.detail}</p>
+              {f.basis && <p className="wrap-anywhere mt-1 text-sm text-slate-700">Based on: {f.basis}.</p>}
               {f.facts && f.facts.length > 0 && (
                 <dl className="mt-2 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
                   {f.facts.map((fact) => (

@@ -1,6 +1,8 @@
 import { trigramSimilarity } from "@/domain/similarity";
 import { normaliseName } from "@/domain/text";
-import type { Licence, Offer } from "@/domain/types";
+import fs from "node:fs";
+import path from "node:path";
+import type { ForeignJob, GuidanceItem, LegalFee, LegalFeeKind, Licence, Offer, ProtectorOffice, ScoringRule, VerdictSettings } from "@/domain/types";
 import type { OfficialData } from "@/engine/types";
 
 export const ZONES = [
@@ -17,9 +19,45 @@ export function licence(over: Partial<Licence> = {}): Licence {
   };
 }
 
-/** Official data held in memory, for testing the engine without any database. */
-export function fakeData(licences: Licence[], sourceDates = [{ source: "licence_list", collectionDate: "2026-12-01" }]): OfficialData {
+// The starting settings are read from the migration file that ships them, so the unit tests
+// of the engine use the very values the system starts with (NFR-17).
+const SETTINGS_SQL = fs.readFileSync(path.join(__dirname, "..", "..", "db", "migrations", "0004_increment_2_settings.sql"), "utf8");
+const block = (table: string) => { const m = new RegExp(`insert into ${table} \\([^)]*\\) values([\\s\\S]*?);\\n`).exec(SETTINGS_SQL); if (!m) throw new Error(`no starting values for ${table}`); return m[1]; };
+const tuples = (table: string): string[][] =>
+  [...block(table).matchAll(/\(((?:'(?:[^']|'')*'|[^()'])*)\)/g)].map((m) => [...m[1].matchAll(/'((?:[^']|'')*)'|([^,\s][^,]*)/g)].map((v) => (v[1] !== undefined ? v[1].replace(/''/g, "'") : v[2].trim())));
+
+export const SHIPPED_FEES: LegalFee[] = tuples("legal_fee").map((t) => ({ kind: t[0] as LegalFeeKind, code: t[1], label: t[2], amount: Number(t[3]), lastConfirmed: t[5] }));
+export const SHIPPED_RULES: ScoringRule[] = tuples("scoring_rule").map((t) => ({ flagCode: t[0], points: Number(t[2]), hardRule: t[3] === "true" }));
+const setting = (key: string) => Number(tuples("check_setting").find((t) => t[0] === key)![1]);
+export const SHIPPED_SETTINGS: VerdictSettings = { rules: SHIPPED_RULES, dangerPoints: setting("verdict.danger_points"), unlistedFlagPoints: setting("verdict.unlisted_flag_points"), salaryTolerancePercent: setting("salary.tolerance_percent") };
+export const SHIPPED_GUIDANCE: GuidanceItem[] = tuples("guidance_item").map((t) => ({ kind: t[0] as GuidanceItem["kind"], appliesTo: t[1] as GuidanceItem["appliesTo"], text: t[3] }));
+export const SHIPPED_OFFICES: ProtectorOffice[] = tuples("protector_office").map((t) => { const v = (i: number) => (t[i] === "null" ? null : t[i]); return { name: t[0], city: t[1], address: v(2), phone: v(3), email: v(4), note: v(5) }; });
+export const SHIPPED_ALIASES = tuples("country_alias").map((t) => ({ alias: t[0], country: t[1] }));
+
+let nextJobId = 1;
+export function job(over: Partial<ForeignJob> = {}): ForeignJob {
   return {
+    id: nextJobId++, permissionNumber: "5550001", jobTitle: "TRUCK DRIVER", jobsAvailable: 2, jobsTotal: 5, salaryText: "1500 Rial (SAR)", salaryMin: 1500, salaryMax: 1500,
+    salaryCurrency: "Rial (SAR)", placeOfDuty: "Riyadh, Saudi Arabia", country: "Saudi Arabia", grantDate: "2026-11-20", oepLicenceNumber: 9001, oepZoneName: "Peshawar",
+    oepZoneCode: "PWR", oepName: "Zarfin Gulf Overseas Services", collectionDate: "2026-12-01", ...over,
+  };
+}
+
+export type FakeExtras = { jobs?: ForeignJob[]; fees?: LegalFee[]; settings?: VerdictSettings; guidance?: GuidanceItem[]; offices?: ProtectorOffice[]; officeByDistrict?: Record<string, string> };
+
+export const BOTH_SOURCES = [{ source: "licence_list", collectionDate: "2026-12-01" }, { source: "foreign_jobs", collectionDate: "2026-12-01" }];
+
+/** Official data held in memory, for testing the engine without any database. */
+export function fakeData(licences: Licence[], sourceDates = [{ source: "licence_list", collectionDate: "2026-12-01" }], extras: FakeExtras = {}): OfficialData {
+  const offices = extras.offices ?? SHIPPED_OFFICES;
+  const byDistrict = extras.officeByDistrict ?? { Peshawar: "Peshawar", Lahore: "Lahore", Islamabad: "Rawalpindi" };
+  return {
+    permissionLines: async (number) => (extras.jobs ?? []).filter((j) => j.permissionNumber === number),
+    legalFees: async () => extras.fees ?? SHIPPED_FEES,
+    verdictSettings: async () => extras.settings ?? SHIPPED_SETTINGS,
+    countryAliases: async () => SHIPPED_ALIASES,
+    guidance: async () => extras.guidance ?? SHIPPED_GUIDANCE,
+    protectorOffices: async (district) => ({ forDistrict: (district && offices.find((o) => o.city === byDistrict[district])) || null, all: offices }),
     zones: async () => ZONES,
     licencesByNumber: async (number, zone) => licences.filter((l) => l.licenceNumber === number && (!zone || l.zoneCode === zone)),
     nearestByName: async (name) =>

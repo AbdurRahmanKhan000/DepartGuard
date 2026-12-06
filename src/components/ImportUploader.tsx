@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
-type FileSummary = { importId: number; fileName: string; outcome: "accepted" | "rejected"; reason: string | null; rowsRead: number; rowsAdded: number; rowsUpdated: number; rowsUnchanged: number; rowsRejected: number; rejectedRows: { position: number; reason: string }[] };
+type FileSummary = { importId: number; fileName: string; source: string; outcome: "accepted" | "rejected"; reason: string | null; rowsRead: number; rowsAdded: number; rowsUpdated: number; rowsUnchanged: number; rowsRejected: number; rejectedRows: { position: number; reason: string }[] };
 
 /** Files are sent in parts of at most this many bytes, so that one action can carry the whole country's pages. */
 const PART_BYTES = 3_500_000;
@@ -90,16 +90,17 @@ export function ImportUploader({ today }: { today: string }) {
             {summaries.length} {summaries.length === 1 ? "file" : "files"} handled{seconds !== null ? ` in ${seconds} seconds` : ""}: {summaries.length - rejectedFiles} imported, {rejectedFiles} rejected. Rows read {total("rowsRead")}, added {total("rowsAdded")}, updated {total("rowsUpdated")}, unchanged {total("rowsUnchanged")}, rejected {total("rowsRejected")}.
           </p>
           <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+            <table className="w-full min-w-[720px] border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-300 text-slate-700">
-                  <th scope="col" className="py-2 pr-3">File</th><th scope="col" className="py-2 pr-3">Result</th><th scope="col" className="py-2 pr-3">Read</th><th scope="col" className="py-2 pr-3">Added</th><th scope="col" className="py-2 pr-3">Updated</th><th scope="col" className="py-2 pr-3">Unchanged</th><th scope="col" className="py-2">Rejected</th>
+                  <th scope="col" className="py-2 pr-3">File</th><th scope="col" className="py-2 pr-3">List</th><th scope="col" className="py-2 pr-3">Result</th><th scope="col" className="py-2 pr-3">Read</th><th scope="col" className="py-2 pr-3">Added</th><th scope="col" className="py-2 pr-3">Updated</th><th scope="col" className="py-2 pr-3">Unchanged</th><th scope="col" className="py-2">Rejected</th>
                 </tr>
               </thead>
               <tbody>
                 {summaries.map((s) => (
-                  <tr key={s.importId} className="border-b border-slate-200 align-top" data-testid="file-summary" data-outcome={s.outcome}>
+                  <tr key={s.importId} className="border-b border-slate-200 align-top" data-testid="file-summary" data-outcome={s.outcome} data-source={s.source}>
                     <td className="wrap-anywhere py-2 pr-3 font-medium">{s.fileName}</td>
+                    <td className="py-2 pr-3" data-testid="file-source">{s.outcome === "rejected" && s.source === "licence_list" ? "–" : s.source === "foreign_jobs" ? "Foreign jobs" : "Licence list"}</td>
                     <td className="py-2 pr-3">
                       {s.outcome === "accepted" ? <span className="font-semibold text-emerald-800">Imported</span> : <span className="font-semibold text-red-800">Rejected: {s.reason} You can correct the file and upload it again.</span>}
                       {s.rejectedRows.length > 0 && (

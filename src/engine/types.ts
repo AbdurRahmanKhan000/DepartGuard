@@ -1,7 +1,7 @@
 /** Types of the checking engine. The engine has no database, no web framework and no AI inside it. */
 import type { IsoDate } from "@/domain/dates";
 import type { Zone } from "@/domain/licenceNumber";
-import type { Licence, Offer } from "@/domain/types";
+import type { ForeignJob, GuidanceItem, LegalFee, LegalFeeKind, Licence, Offer, ProtectorOffice, VerdictSettings } from "@/domain/types";
 
 /**
  * What the engine needs from the stored official data. The engine depends on this
@@ -12,6 +12,19 @@ export interface OfficialData {
   licencesByNumber(number: number, zoneCode: string | null): Promise<Licence[]>;
   nearestByName(normalisedName: string): Promise<Licence[]>;
   sourceDates(): Promise<{ source: string; collectionDate: IsoDate }[]>;
+  // Increment 2
+  /** FR-21: the job lines stored under this permission number (none when it is not on the list). */
+  permissionLines(permissionNumber: string): Promise<ForeignJob[]>;
+  /** FR-24: the legal fee items, stored settings. */
+  legalFees(): Promise<LegalFee[]>;
+  /** FR-28, FR-29: the weight of each flag and the point totals, stored settings. */
+  verdictSettings(): Promise<VerdictSettings>;
+  /** FR-23: other ways of writing a country ("ksa" for "saudi arabia"), small letters. */
+  countryAliases(): Promise<{ alias: string; country: string }[]>;
+  /** FR-32: the questions to ask and the documents to demand. */
+  guidance(): Promise<GuidanceItem[]>;
+  /** FR-33: the office that serves the district (null when not known) and the whole office list. */
+  protectorOffices(district: string | null): Promise<{ forDistrict: ProtectorOffice | null; all: ProtectorOffice[] }>;
 }
 
 export type FindingKind =
@@ -29,7 +42,30 @@ export type Finding = {
   title: string;
   detail: string;
   facts?: Fact[];
+  /** FR-30: the official record or the stored setting the finding rests on, with its date. */
+  basis?: string;
 };
+
+export type VerdictLevel = "danger" | "caution" | "no_red_flags";
+
+/** FR-28, FR-29: the three-level verdict and how it was reached. */
+export type Verdict = {
+  level: VerdictLevel;
+  /** "Danger", "Caution" or "No red flags found". */
+  label: string;
+  /** "hard_rule": one flag alone gave Danger. "points": the point total decided. "none": no flag was raised. */
+  decidedBy: "hard_rule" | "points" | "none";
+  points: number;
+  dangerPoints: number;
+  summary: string;
+};
+
+/** One reason for the verdict (FR-30): a raised flag, its weight and what it rests on. */
+export type Flag = { code: string; requirement: string; title: string; detail: string; basis: string; points: number; hardRule: boolean };
+
+export type CheckNotMade = { code: string; requirement: string; title: string; detail: string };
+
+export type LegalFeeSummary = { kind: LegalFeeKind; items: LegalFee[]; total: number; lastConfirmed: IsoDate };
 
 export type ClosestMatch = { licence: Licence; score: number; nameClose: boolean; cityMatches: boolean | null };
 
@@ -54,6 +90,21 @@ export type CheckResult = {
   sources: SourceDate[];
   /** FR-18 and NFR-19: the stored-copy statement naming the Bureau. */
   statement: string;
+  // Increment 2
+  /** Null when the check did not run. */
+  verdict: Verdict | null;
+  /** FR-30: the reasons for the verdict, heaviest first. Empty when no flag was raised. */
+  flags: Flag[];
+  /** FR-77: the checks that were not made because a detail was not given. */
+  notMade: CheckNotMade[];
+  /** FR-21: the job lines of the permission number entered, when it is on the list. */
+  permission: ForeignJob[];
+  /** FR-24, FR-25: the legal fees for this kind of offer. */
+  legalFees: LegalFeeSummary | null;
+  /** FR-32 */
+  guidance: { questions: string[]; documents: string[] };
+  /** FR-33 */
+  offices: { district: string | null; forDistrict: ProtectorOffice | null; all: ProtectorOffice[] };
 };
 
 /** What travels down the pipe from one filter to the next. */
@@ -80,4 +131,7 @@ export const STORED_COPY_STATEMENT =
 
 export const SOURCE_LABELS: Record<string, string> = {
   licence_list: "Bureau list of licensed overseas employment promoters",
+  foreign_jobs: "Bureau list of approved foreign jobs",
 };
+
+export const VERDICT_LABELS: Record<VerdictLevel, string> = { danger: "Danger", caution: "Caution", no_red_flags: "No red flags found" };

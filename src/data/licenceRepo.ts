@@ -112,7 +112,8 @@ export async function historyOf(db: Db, licenceId: number): Promise<LicenceHisto
 export async function newestCollectionDates(db: Db): Promise<{ source: string; collectionDate: string }[]> {
   const rows = await db.query<{ source: string; collection_date: string }>(
     `select source, to_char(max(collection_date), 'YYYY-MM-DD') as collection_date
-       from import_record where outcome = 'accepted' group by source order by source`,
+       from import_record where outcome = 'accepted' group by source
+      order by case source when 'licence_list' then 0 else 1 end, source`,
   );
   return rows.map((r) => ({ source: r.source, collectionDate: r.collection_date }));
 }

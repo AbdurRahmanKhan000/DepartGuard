@@ -30,7 +30,7 @@ export async function signUp(page: Page, who: { name: string; password: string }
   await page.getByRole("button", { name: "Create account" }).click();
 }
 
-export type Summary = { file: string; outcome: string; text: string; read: number; added: number; updated: number; unchanged: number; rejected: number };
+export type Summary = { file: string; source: string; outcome: string; text: string; read: number; added: number; updated: number; unchanged: number; rejected: number };
 
 /** Uploads files through the admin upload screen in one action and returns the summary lines shown. */
 export async function upload(page: Page, files: FixtureFile[], collectionDate?: string): Promise<{ summaries: Summary[]; seconds: number; totals: string }> {
@@ -45,7 +45,7 @@ export async function upload(page: Page, files: FixtureFile[], collectionDate?: 
   for (let i = 0; i < files.length; i++) {
     const row = rows.nth(i);
     const cells = await row.locator("td").allInnerTexts();
-    summaries.push({ file: cells[0].trim(), outcome: (await row.getAttribute("data-outcome"))!, text: cells[1].trim(), read: Number(cells[2]), added: Number(cells[3]), updated: Number(cells[4]), unchanged: Number(cells[5]), rejected: Number(cells[6]) });
+    summaries.push({ file: cells[0].trim(), source: (await row.getAttribute("data-source"))!, outcome: (await row.getAttribute("data-outcome"))!, text: cells[2].trim(), read: Number(cells[3]), added: Number(cells[4]), updated: Number(cells[5]), unchanged: Number(cells[6]), rejected: Number(cells[7]) });
   }
   const totals = page.getByTestId("import-totals");
   return { summaries, seconds: Number(await totals.getAttribute("data-seconds")), totals: (await totals.innerText()).trim() };
@@ -85,4 +85,20 @@ export const finding = (page: Page, code: string) => page.locator(`[data-testid=
 
 export async function shot(page: Page, name: string) {
   await page.screenshot({ path: `reports/screenshots/${name}.png`, fullPage: true });
+}
+
+/** The verdict shown on the result (Increment 2): its level, label, points and the codes of the reasons, in the order shown. */
+export async function verdict(page: Page): Promise<{ level: string; label: string; points: number; decidedBy: string; reasons: string[]; notMade: string[] }> {
+  const box = page.getByTestId("verdict");
+  await expect(box).toBeVisible();
+  return {
+    level: (await box.getAttribute("data-level"))!, label: (await page.getByTestId("verdict-label").innerText()).trim(), points: Number(await box.getAttribute("data-points")), decidedBy: (await box.getAttribute("data-decided-by"))!,
+    reasons: await page.getByTestId("reason").evaluateAll((els) => els.map((e) => e.getAttribute("data-code")!)),
+    notMade: await page.getByTestId("not-made-item").evaluateAll((els) => els.map((e) => e.getAttribute("data-code")!)),
+  };
+}
+
+export async function jobCount(page: Page): Promise<number> {
+  await page.goto("/admin/imports");
+  return Number(await page.getByTestId("job-count").getAttribute("data-count"));
 }

@@ -3,6 +3,7 @@
  * For local trying-out only. Never run it on the real system.
  * Needs an admin account (npm run admin:create). Run: npm run db:seed-demo
  */
+import "./loadEnv";
 import { getDb, migrate } from "../src/data/db";
 import { todayInPakistan } from "../src/domain/dates";
 import { importOfficialFiles } from "../src/services/importService";

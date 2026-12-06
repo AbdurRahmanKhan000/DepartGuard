@@ -3,6 +3,7 @@
  * Reads ADMIN_SIGN_IN_NAME, ADMIN_PASSWORD and ADMIN_DISTRICT from the environment.
  * Run: npm run admin:create
  */
+import "./loadEnv";
 import { getDb, migrate } from "../src/data/db";
 import { createFirstAdmin, listDistricts } from "../src/services/accountService";
 

@@ -17,7 +17,7 @@ export default defineConfig({
   globalSetup: "./tests/support/e2eGlobalSetup.ts",
   use: { baseURL: `http://localhost:${PORT}`, trace: "off", screenshot: "only-on-failure", launchOptions },
   projects: [
-    { name: "desktop", testMatch: /0[1-3]-.*\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 900 }, launchOptions } },
+    { name: "desktop", testMatch: /0[1-35-9]-.*\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 900 }, launchOptions } },
     { name: "phone-360", testMatch: /04-.*\.spec\.ts/, dependencies: ["desktop"], use: { ...devices["Desktop Chrome"], viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, launchOptions } },
   ],
   webServer: {
