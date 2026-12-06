@@ -24,10 +24,10 @@ const line = (f: { fileName: string; source: string; outcome: string; rowsRead: 
   `${f.fileName} [${f.source}] ${f.outcome}: read ${f.rowsRead}, added ${f.rowsAdded}, updated ${f.rowsUpdated}, unchanged ${f.rowsUnchanged}, rejected ${f.rowsRejected}`;
 
 describe("Migrations and starting settings of Increment 2", () => {
-  tc({ id: "CT-MG-01", req: ["FR-19", "FR-24", "FR-29", "FR-33", "NFR-17"], level: "Component", technique: "Requirements-based", title: "migrations 0003 and 0004 apply on top of 0001 and 0002 and load the starting settings", input: "an empty database; all four migration files run in order", expected: "the new tables exist; 14 legal fee rows, 26 scoring rules, 3 check settings, 13 Protector offices; no foreign job yet" }, async (t) => {
+  tc({ id: "CT-MG-01", req: ["FR-19", "FR-24", "FR-29", "FR-33", "NFR-17"], level: "Component", technique: "Requirements-based", title: "migrations 0003 and 0004 apply on top of 0001 and 0002 and load the starting settings", input: "an empty database; all four migration files run in order", expected: "the new tables exist; 14 legal fee rows, 26 scoring rules, 3 check settings, 13 Protector offices; no foreign job yet (the rows that migrations 0005 and 0006 of Increment 3 add for wording, uploads, reading and saved cases are left out of the count)" }, async (t) => {
     const d = await freshDb();
     const [r] = await d.query<Record<string, number>>(
-      `select (select count(*)::int from legal_fee) as fees, (select count(*)::int from scoring_rule) as rules, (select count(*)::int from check_setting) as settings,
+      `select (select count(*)::int from legal_fee) as fees, (select count(*)::int from scoring_rule where flag_code not like 'wording.%') as rules, (select count(*)::int from check_setting where key not like 'upload.%' and key not like 'reader.%' and key not like 'case.%') as settings,
               (select count(*)::int from protector_office) as offices, (select count(*)::int from guidance_item) as guidance, (select count(*)::int from country_alias) as aliases,
               (select count(*)::int from foreign_job) as jobs, (select count(*)::int from district_protector_office) as mapped, (select count(*)::int from district) as districts`);
     t.actual(JSON.stringify(r));
@@ -177,11 +177,11 @@ describe("Check of an offer with permission, money and verdict, through the data
     await importOfficialFiles(d, { actor: asActor(a), files: [specialPage(), goodPage(1), specialJobsPage(), goodJobsPage(1)], collectionDate: "2026-12-01", today: TODAY });
   });
 
-  tc({ id: "CT-V2-01", req: ["FR-21", "FR-22", "FR-23", "FR-25", "FR-29", "FR-30"], level: "Component", technique: "Use-case / scenario", title: "an offer that agrees with the stored records in every detail", input: "licence 9001/PWR with its name, phone and city; permission 7700001; Saudi Arabia, Truck Driver, 1500; Rs 22,200 to the company's bank account; district Peshawar", expected: `"No red flags found"; no check not made; both lists named with the date 1 December 2026; legal fees Rs 22,200 last confirmed 6 December 2026` }, async (t) => {
+  tc({ id: "CT-V2-01", req: ["FR-21", "FR-22", "FR-23", "FR-25", "FR-29", "FR-30"], level: "Component", technique: "Use-case / scenario", title: "an offer that agrees with the stored records in every detail", input: "licence 9001/PWR with its name, phone and city; permission 7700001; Saudi Arabia, Truck Driver, 1500; Rs 22,200 to the company's bank account; district Peshawar", expected: `"No red flags found"; no check not made except the wording check, as no words of the offer are given (Increment 3, FR-39); both lists named with the date 1 December 2026; legal fees Rs 22,200 last confirmed 6 December 2026` }, async (t) => {
     const r = await check();
     t.actual(`${say(r)}; not made ${r.notMade.length}; sources ${r.sources.map((s) => `${s.source} ${s.collectionDate}`).join(", ")}; fees ${r.legalFees?.total} confirmed ${r.legalFees?.lastConfirmed}`);
     expect(r.verdict).toMatchObject({ level: "no_red_flags", label: "No red flags found", points: 0 });
-    expect(r.notMade).toEqual([]);
+    expect(r.notMade.map((n) => n.code)).toEqual(["wording.text_not_given"]); // was [] until Increment 3 added the wording check (FR-39); no words of the offer are given here
     expect(r.sources.map((s) => [s.source, s.collectionDate])).toEqual([["licence_list", "2026-12-01"], ["foreign_jobs", "2026-12-01"]]);
     expect(r.legalFees).toMatchObject({ total: 22200, lastConfirmed: "2026-12-06" });
   });

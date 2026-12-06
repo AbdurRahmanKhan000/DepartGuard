@@ -41,7 +41,7 @@ ptc({ id: "AT2-02", req: ["FR-75"], level: "Release", technique: "State transiti
   expect(after).toBe(before);
 });
 
-ptc({ id: "AT2-03", req: ["FR-21", "FR-22", "FR-23", "FR-24", "FR-25", "FR-26", "FR-29", "FR-32", "FR-33"], level: "Release", technique: "Use-case / scenario", title: "a visitor checks an offer that agrees with the records in every detail", input: "not signed in: Northgate Falcon Overseas Services, 9001/PWR, 091-9000111, Peshawar, Saudi Arabia, Truck Driver, 1500, Rs 22,200 to a bank account in the company's name, permission 7700001, district Peshawar", expected: `"No red flags found"; no reason and no check not made; the legal fees with the total Rs 22,200 and the date they were last confirmed; questions and documents; the Protector office for Peshawar with its address; the dates of both lists` }, async ({ page, t }) => {
+ptc({ id: "AT2-03", req: ["FR-21", "FR-22", "FR-23", "FR-24", "FR-25", "FR-26", "FR-29", "FR-32", "FR-33"], level: "Release", technique: "Use-case / scenario", title: "a visitor checks an offer that agrees with the records in every detail", input: "not signed in: Northgate Falcon Overseas Services, 9001/PWR, 091-9000111, Peshawar, Saudi Arabia, Truck Driver, 1500, Rs 22,200 to a bank account in the company's name, permission 7700001, district Peshawar", expected: `"No red flags found"; no reason, and no check not made except the wording check, because no words of the offer are given (Increment 3, FR-39); the legal fees with the total Rs 22,200 and the date they were last confirmed; questions and documents; the Protector office for Peshawar with its address; the dates of both lists` }, async ({ page, t }) => {
   const r = await check(page, CLEAN);
   const v = await verdict(page);
   await shot(page, "33-result-no-red-flags-found");
@@ -50,7 +50,7 @@ ptc({ id: "AT2-03", req: ["FR-21", "FR-22", "FR-23", "FR-24", "FR-25", "FR-26", 
   const dates = await page.getByTestId("data-dates").locator("[data-source]").evaluateAll((els) => els.map((e) => e.getAttribute("data-source")));
   texts.push(await resultText(page));
   t.actual(`${v.label} (${v.points} points); reasons ${v.reasons.length}; not made ${v.notMade.length}; fees ${fees.items} items, total ${fees.total}, confirmed ${fees.confirmed}; questions ${await page.getByTestId("question").count()}, documents ${await page.getByTestId("document").count()}; office: ${office.slice(0, 150)}; dates for ${dates.join(", ")}; took ${r.ms} ms`);
-  expect(v).toMatchObject({ level: "no_red_flags", label: "No red flags found", points: 0, reasons: [], notMade: [] });
+  expect(v).toMatchObject({ level: "no_red_flags", label: "No red flags found", points: 0, reasons: [], notMade: ["wording.text_not_given"] }); // was [] until Increment 3 added the wording check (FR-39): no words of the offer are given here
   expect(fees).toEqual({ items: 5, total: "Rs 22,200", confirmed: "2026-12-06" });
   expect(await page.getByTestId("question").count()).toBeGreaterThan(0);
   expect(await page.getByTestId("document").count()).toBeGreaterThan(0);
@@ -112,7 +112,7 @@ ptc({ id: "AT2-06", req: ["FR-76", "FR-25", "FR-32"], level: "Release", techniqu
   expect(over).toContain("Rs 13,000 more than the legal fees");
 });
 
-ptc({ id: "AT2-07", req: ["FR-77", "FR-29", "FR-33"], level: "Release", technique: "Use-case / scenario", title: "an offer with only a licence number: the checks that could not be made are listed", input: "licence number 9001/PWR only; district set to Not given", expected: `"No red flags found" with the statement that 6 checks were not made; the list names the name, phone and city comparisons, the permission number, the amount and the way of paying; with no district, all 13 Protector offices are listed` }, async ({ page, t }) => {
+ptc({ id: "AT2-07", req: ["FR-77", "FR-29", "FR-33"], level: "Release", technique: "Use-case / scenario", title: "an offer with only a licence number: the checks that could not be made are listed", input: "licence number 9001/PWR only; district set to Not given", expected: `"No red flags found" with the statement that 7 checks were not made; the list names the name, phone and city comparisons, the permission number, the amount, the way of paying and (from Increment 3) the words of the offer; with no district, all 13 Protector offices are listed` }, async ({ page, t }) => {
   await page.goto("/");
   await page.fill("#licenceNumber", "9001/PWR");
   await page.selectOption("#district", "");
@@ -124,8 +124,8 @@ ptc({ id: "AT2-07", req: ["FR-77", "FR-29", "FR-33"], level: "Release", techniqu
   texts.push(await resultText(page));
   t.actual(`${v.label}; not made: ${v.notMade.join(", ")}; summary: ${summary}; offices listed ${offices}`);
   expect(v.level).toBe("no_red_flags");
-  expect(v.notMade).toEqual(["compare.name.not_checked", "compare.phone.not_checked", "compare.city.not_checked", "permission.not_given", "money.amount_not_given", "money.route_not_given"]);
-  expect(summary).toContain("6 checks were not made");
+  expect(v.notMade).toEqual(["compare.name.not_checked", "compare.phone.not_checked", "compare.city.not_checked", "permission.not_given", "money.amount_not_given", "money.route_not_given", "wording.text_not_given"]);
+  expect(summary).toContain("7 checks were not made");
   expect(offices).toBe(13);
 });
 

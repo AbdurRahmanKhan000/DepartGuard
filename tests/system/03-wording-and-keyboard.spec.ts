@@ -114,9 +114,15 @@ ptc({ id: "ST-U1", req: ["NFR-15"], level: "System", technique: "Guideline-based
   expect(rtl).toBe(true);
 });
 
-ptc({ id: "ST-W1", req: ["NFR-20", "NFR-19"], level: "System", technique: "Inspection", title: "wording of every screen and of results of every kind", input: "the visible text of: home, sign-in, create account, upload, import records, roles, the admins-only message, and 12 results that between them show every kind of finding", expected: `none uses the words "safe", "guaranteed" or "genuine", calls anyone a criminal or a fraudster, or carries any assistant or AI branding; every result names the Bureau as the source` }, async ({ page, t }) => {
+ptc({ id: "ST-W1", req: ["NFR-20", "NFR-19"], level: "System", technique: "Inspection", title: "wording of every screen and of results of every kind", input: "the visible text of: home, sign-in, create account, upload, import records, roles, the admins-only message, and 12 results that between them show every kind of finding", expected: `none uses the words "safe", "guaranteed" or "genuine", calls anyone a criminal or a fraudster, or carries any assistant or AI branding (the one notice above the upload part, which tells the worker that a picture is sent to an outside AI service, is left out of the scan from Increment 3 on); every result names the Bureau as the source` }, async ({ page, t }) => {
   const texts: [string, string][] = [];
-  const grab = async (name: string) => texts.push([name, await page.locator("body").innerText()]);
+  // Increment 3: the notice above the upload part names "an outside AI service" in the owner's own words (he ordered that the worker
+  // be told this before uploading). That one notice is taken out before the scan; everything else on the screen is scanned as before.
+  const grab = async (name: string) => {
+    let text = await page.locator("body").innerText();
+    for (const notice of await page.getByTestId("upload-privacy").allInnerTexts()) text = text.replace(notice, "");
+    texts.push([name, text]);
+  };
   for (const url of ["/", "/sign-in", "/sign-up"]) { await page.goto(url); await grab(url); }
   const offers = [
     { licenceNumber: "9001/PWR", agentName: "Northgate Falcon Overseas Services", phone: "091-9000111", officeCity: "Peshawar" }, { licenceNumber: "9001/PWR", agentName: "Someone Else Entirely", phone: "1234567", officeCity: "Quetta" },

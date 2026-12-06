@@ -8,6 +8,9 @@ export type OfferFormInput = Partial<Record<
 
 export type OfferFormErrors = Partial<Record<"form" | "promisedSalary" | "amountAsked", string>>;
 
+/** The boxes of the offer form, in the order of the screen. */
+export const OFFER_FORM_FIELDS = ["agentName", "licenceNumber", "phone", "officeCity", "destinationCountry", "jobTitle", "promisedSalary", "amountAsked", "paymentRoute", "permissionNumber", "offerType", "district", "offerText"] as const;
+
 export const MAX_FIELD = 200;
 export const MAX_OFFER_TEXT = 5000;
 export const MAX_AMOUNT = 1_000_000_000;

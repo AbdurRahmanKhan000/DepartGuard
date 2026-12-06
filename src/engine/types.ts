@@ -1,6 +1,7 @@
 /** Types of the checking engine. The engine has no database, no web framework and no AI inside it. */
 import type { IsoDate } from "@/domain/dates";
 import type { Zone } from "@/domain/licenceNumber";
+import type { WarningPhrase } from "@/domain/wording";
 import type { ForeignJob, GuidanceItem, LegalFee, LegalFeeKind, Licence, Offer, ProtectorOffice, VerdictSettings } from "@/domain/types";
 
 /**
@@ -25,6 +26,9 @@ export interface OfficialData {
   guidance(): Promise<GuidanceItem[]>;
   /** FR-33: the office that serves the district (null when not known) and the whole office list. */
   protectorOffices(district: string | null): Promise<{ forDistrict: ProtectorOffice | null; all: ProtectorOffice[] }>;
+  // Increment 3
+  /** FR-39: the stored warning phrases that are switched on. */
+  warningPhrases(): Promise<WarningPhrase[]>;
 }
 
 export type FindingKind =
@@ -63,6 +67,9 @@ export type Verdict = {
 /** One reason for the verdict (FR-30): a raised flag, its weight and what it rests on. */
 export type Flag = { code: string; requirement: string; title: string; detail: string; basis: string; points: number; hardRule: boolean };
 
+/** A plain statement shown at the top of the result, next to the verdict. It carries no points. */
+export type Notice = { code: string; requirement: string; title: string; detail: string };
+
 export type CheckNotMade = { code: string; requirement: string; title: string; detail: string };
 
 export type LegalFeeSummary = { kind: LegalFeeKind; items: LegalFee[]; total: number; lastConfirmed: IsoDate };
@@ -97,6 +104,8 @@ export type CheckResult = {
   flags: Flag[];
   /** FR-77: the checks that were not made because a detail was not given. */
   notMade: CheckNotMade[];
+  /** FR-76: set when agent details were typed on a direct offer and so were not checked. Null otherwise. */
+  notice: Notice | null;
   /** FR-21: the job lines of the permission number entered, when it is on the list. */
   permission: ForeignJob[];
   /** FR-24, FR-25: the legal fees for this kind of offer. */

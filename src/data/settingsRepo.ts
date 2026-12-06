@@ -1,5 +1,7 @@
 /** Stored settings of the checks (FR-24, FR-28, FR-29, FR-32, FR-33). All SQL about them lives here. */
 import type { Db } from "./db";
+import type { ComplaintTemplate } from "@/domain/complaint";
+import type { WarningPhrase } from "@/domain/wording";
 import type { GuidanceItem, LegalFee, LegalFeeKind, ProtectorOffice, VerdictSettings } from "@/domain/types";
 
 export async function listLegalFees(db: Db): Promise<LegalFee[]> {
@@ -40,14 +42,37 @@ export async function listGuidance(db: Db): Promise<GuidanceItem[]> {
 const OFFICE = "o.name, o.city, o.address, o.phone, o.email, o.note";
 
 export async function protectorOfficesFor(db: Db, district: string | null): Promise<{ forDistrict: ProtectorOffice | null; all: ProtectorOffice[] }> {
-  const all = await db.query<ProtectorOffice>(`select ${OFFICE} from protector_office o order by o.name`);
-  if (!district) return { forDistrict: null, all };
-  const [mine] = await db.query<ProtectorOffice>(
-    `select ${OFFICE} from protector_office o
-       join district_protector_office m on m.office_id = o.id
-       join district d on d.id = m.district_id
-      where lower(d.name) = lower($1) order by d.id limit 1`,
-    [district],
-  );
-  return { forDistrict: mine ?? null, all };
+  // The two reads do not depend on each other, so they are sent together (defect D-13).
+  const [all, mine] = await Promise.all([
+    db.query<ProtectorOffice>(`select ${OFFICE} from protector_office o order by o.name`),
+    district
+      ? db.query<ProtectorOffice>(
+          `select ${OFFICE} from protector_office o
+             join district_protector_office m on m.office_id = o.id
+             join district d on d.id = m.district_id
+            where lower(d.name) = lower($1) order by d.id limit 1`,
+          [district],
+        )
+      : Promise.resolve([] as ProtectorOffice[]),
+  ]);
+  return { forDistrict: mine[0] ?? null, all };
+}
+
+/** FR-39: the warning phrases that are switched on. Rows are data: a change here changes the next check, with no change to the program (NFR-16). */
+export async function listWarningPhrases(db: Db): Promise<WarningPhrase[]> {
+  return db.query<WarningPhrase>("select id, phrase, language, category, explanation from warning_phrase where active order by id");
+}
+
+/** One stored number of check_setting, or the fallback when the row is missing. */
+export async function getNumberSettings<K extends string>(db: Db, fallbacks: Record<K, number>): Promise<Record<K, number>> {
+  const keys = Object.keys(fallbacks) as K[];
+  const rows = await db.query<{ key: string; value: string | number }>("select key, value from check_setting where key = any($1)", [keys]);
+  const out = { ...fallbacks };
+  for (const r of rows) out[r.key as K] = Number(r.value);
+  return out;
+}
+
+/** FR-41, FR-42: the stored wording of the complaint drafts and of the explanations shown when there is no draft. */
+export async function listComplaintTemplates(db: Db): Promise<ComplaintTemplate[]> {
+  return db.query<ComplaintTemplate>("select code, kind, title, body from complaint_template order by code");
 }

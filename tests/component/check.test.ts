@@ -32,8 +32,8 @@ describe("Check of an offer against the stored data (FR-11 to FR-18 through the 
   tc({ id: "CT-CK-02", req: ["FR-12", "FR-15", "FR-16", "FR-17", "FR-18"], level: "Component", technique: "Use-case / scenario", title: "scenario: worker checks an offer with the agent's licence number", input: "licence 9001/PWR, name Northgate Falcon Overseas Services, phone 091-9000111, city Mardan (a branch city)", expected: "licence found by number; status Valid, expiry 31 December 2028; name, phone and city match; data date 1 December 2026; stored-copy statement" }, async (t) => {
     const r = await checkOffer(db, "visitor", offer({ licenceNumber: "9001/PWR", agentName: "Northgate Falcon Overseas Services", phone: "091-9000111", officeCity: "Mardan" }), TODAY);
     t.actual(`${codes(r).join(", ")}; sources ${JSON.stringify(r.sources.map((s) => [s.source, s.collectionDate]))}`);
-    // The agent checks of Increment 1; the permission and money findings of Increment 2 follow them.
-    expect(codes(r).filter((c) => !c.startsWith("permission.") && !c.startsWith("money."))).toEqual(["number.found", "status.valid", "compare.name.matches", "compare.phone.matches", "compare.city.matches"]);
+    // The agent checks of Increment 1; the permission and money findings of Increment 2 and the wording finding of Increment 3 follow them.
+    expect(codes(r).filter((c) => !c.startsWith("permission.") && !c.startsWith("money.") && !c.startsWith("wording."))).toEqual(["number.found", "status.valid", "compare.name.matches", "compare.phone.matches", "compare.city.matches"]);
     expect(r.findings[1].detail).toContain("31 December 2028");
     expect(r.sources.map((s) => [s.source, s.collectionDate])).toEqual([["licence_list", "2026-12-01"]]);
     expect(r.statement).toContain("Bureau of Emigration and Overseas Employment");

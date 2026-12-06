@@ -328,7 +328,7 @@ ptc({ id: "AT-11", req: ["FR-11"], level: "Release", technique: "Use-case / scen
   await expect(page.getByTestId("result")).toHaveCount(0);
   await shot(page, "14-asked-for-name-or-licence-number");
   t.actual(`result shown with findings ${r.codes.join(", ")}; all nine values shown back. Second: "${await page.getByTestId("form-error").innerText()}"; no result shown`);
-  expect(r.codes.filter((c) => !/^(permission|money)\./.test(c))).toEqual(["number.found", "status.valid", "compare.name.matches", "compare.phone.matches", "compare.city.matches"]);
+  expect(r.codes.filter((c) => !/^(permission|money|wording)\./.test(c))).toEqual(["number.found", "status.valid", "compare.name.matches", "compare.phone.matches", "compare.city.matches"]);
 });
 
 ptc({ id: "AT-12", req: ["FR-12"], level: "Release", technique: "Equivalence partitioning", title: "find a licence by its exact number", input: `"9002 / LHR"; "  9002/ lhr "; "9999/LHR" (not stored)`, expected: `Eastfield Beacon Manpower Bureau found both times; third: "No licence found with this number"` }, async ({ page, t }) => {

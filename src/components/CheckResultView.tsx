@@ -28,9 +28,18 @@ function Office({ office }: { office: ProtectorOffice }) {
   );
 }
 
+/**
+ * NFR-15: words quoted from the offer can be in Urdu script, inside an English sentence. Each quoted part is
+ * set apart so that it reads right-to-left by itself and does not disturb the order of the words around it.
+ */
+function Quoted({ text }: { text: string }) {
+  const parts = text.split(/("[^"]*")/);
+  return <>{parts.map((p, i) => (i % 2 === 1 ? <bdi key={i}>{p}</bdi> : p))}</>;
+}
+
 const notGiven = (v: string | number | null | undefined) => (v === null || v === undefined || v === "" ? "not given" : String(v));
 
-export function CheckResultView({ result, tookMs }: { result: CheckResult; tookMs: number | null }) {
+export function CheckResultView({ result, tookMs, saved = false }: { result: CheckResult; tookMs: number | null; /** shown from a saved case (FR-45) */ saved?: boolean }) {
   const o = result.offer;
   const route = PAYMENT_ROUTES.find((r) => r.value === o.paymentRoute)?.label;
   const offerRows: [string, string][] = [
@@ -52,12 +61,18 @@ export function CheckResultView({ result, tookMs }: { result: CheckResult; tookM
           <p role="alert" className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2" data-testid="not-run">{result.notRunReason}</p>
         </div>
       ) : (
-        <div className={`rounded-xl border-2 px-4 py-4 ${VERDICT[v.level].box}`} data-testid="verdict" data-level={v.level} data-points={v.points} data-decided-by={v.decidedBy}>
+        <div className={`rounded-xl border-2 px-4 py-4 ${VERDICT[v.level].box}`} data-testid="verdict" data-level={v.level} data-points={v.points} data-decided-by={v.decidedBy} data-notice={result.notice?.code ?? ""}>
           <p className="text-sm font-semibold uppercase tracking-wide">Result of the checks</p>
           <h2 id="result-heading" className="mt-1 flex flex-wrap items-center gap-3 text-2xl font-extrabold">
             <span aria-hidden="true" className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg ${VERDICT[v.level].mark}`}>{VERDICT[v.level].sign}</span>
             <span data-testid="verdict-label">{v.label}</span>
           </h2>
+          {result.notice && (
+            <div role="alert" className="mt-3 rounded-lg border-2 border-amber-500 bg-amber-100 px-3 py-2 text-amber-950" data-testid="direct-notice" data-code={result.notice.code}>
+              <p className="font-bold" data-testid="direct-notice-title">{result.notice.title}</p>
+              <p className="wrap-anywhere mt-1">{result.notice.detail}</p>
+            </div>
+          )}
           <p className="mt-2" data-testid="summary">{v.summary}</p>
         </div>
       )}
@@ -68,8 +83,8 @@ export function CheckResultView({ result, tookMs }: { result: CheckResult; tookM
           <ol className="mt-2 space-y-3">
             {result.flags.map((f, i) => (
               <li key={`${f.code}-${i}`} className="rounded-lg border border-slate-200 px-3 py-2" data-testid="reason" data-code={f.code} data-hard={f.hardRule ? "yes" : "no"} data-points={f.points}>
-                <p className="font-bold">{i + 1}. {f.title}</p>
-                <p className="wrap-anywhere mt-1 text-[0.9375rem]">{f.detail}</p>
+                <p className="font-bold">{i + 1}. <Quoted text={f.title} /></p>
+                <p className="wrap-anywhere mt-1 text-[0.9375rem]"><Quoted text={f.detail} /></p>
                 <p className="wrap-anywhere mt-1 text-sm text-slate-700"><span className="font-semibold">Based on:</span> <span data-testid="reason-basis">{f.basis}</span>.</p>
                 <p className="mt-1 text-sm text-slate-700">{f.hardRule ? "This alone gives the result Danger." : `Weight: ${f.points} of the ${v.dangerPoints} points that give the result Danger.`}</p>
               </li>
@@ -171,9 +186,9 @@ export function CheckResultView({ result, tookMs }: { result: CheckResult; tookM
             <li key={`${f.code}-${i}`} className={`rounded-xl border px-4 py-3 ${KIND[f.kind].box}`} data-testid="finding" data-code={f.code} data-kind={f.kind}>
               <p className="flex flex-wrap items-center gap-2">
                 <span className={`rounded px-2 py-0.5 text-xs font-bold uppercase tracking-wide ${KIND[f.kind].badge}`}>{KIND[f.kind].label}</span>
-                <span className="font-bold">{f.title}</span>
+                <span className="font-bold"><Quoted text={f.title} /></span>
               </p>
-              <p className="wrap-anywhere mt-1 text-[0.9375rem]">{f.detail}</p>
+              <p className="wrap-anywhere mt-1 text-[0.9375rem]"><Quoted text={f.detail} /></p>
               {f.basis && <p className="wrap-anywhere mt-1 text-sm text-slate-700">Based on: {f.basis}.</p>}
               {f.facts && f.facts.length > 0 && (
                 <dl className="mt-2 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
@@ -217,11 +232,11 @@ export function CheckResultView({ result, tookMs }: { result: CheckResult; tookM
           {offerRows.map(([label, value]) => (
             <div key={label} className="contents">
               <dt className="font-semibold">{label}</dt>
-              <dd className="wrap-anywhere whitespace-pre-wrap" data-field={label}>{value}</dd>
+              <dd className="wrap-anywhere whitespace-pre-wrap" data-field={label} dir="auto">{value}</dd>
             </div>
           ))}
         </dl>
-        <p className="hint mt-2">Nothing you entered here has been saved.</p>
+        <p className="hint mt-2" data-testid="saved-note">{saved ? "These are the details as they were entered when the case was saved." : "Nothing you entered here has been saved, unless you save it as a case."}</p>
       </div>
     </section>
   );

@@ -7,26 +7,47 @@ import type { CheckResult } from "@/engine";
 import { AccessRefused } from "@/services/access";
 import { changeRole, createAccount, findAccountForAdmin, GRANTABLE_ROLES, RoleChangeRefused, signIn, signOut, type AccountForAdmin, type GrantableRole } from "@/services/accountService";
 import { checkOffer } from "@/services/checkService";
-import { readOfferForm, type OfferFormErrors, type OfferFormInput } from "@/services/offerForm";
+import { OFFER_FORM_FIELDS, readOfferForm, type OfferFormErrors, type OfferFormInput } from "@/services/offerForm";
+import { attachedUploads, confirmGate, removeExpiredUploads, type AttachedUpload } from "@/services/uploadService";
 import { clearSessionCookie, currentActor, SESSION_COOKIE, setSessionCookie } from "./session";
+import { currentUploadOwner } from "./uploadOwner";
 
 const text = (form: FormData, name: string) => { const v = form.get(name); return typeof v === "string" ? v : ""; };
 
 // FR-11, FR-74, FR-12 to FR-18 ---------------------------------------------------
 
-export type CheckState = { values: OfferFormInput; errors: OfferFormErrors; result: CheckResult | null; tookMs: number | null };
+export type CheckState = {
+  values: OfferFormInput;
+  errors: OfferFormErrors & { confirm?: string };
+  result: CheckResult | null;
+  tookMs: number | null;
+  /** Increment 3: the pictures that go with this check (FR-34). The saved cases of the next part take them from here. */
+  uploads: AttachedUpload[];
+  /** The boxes whose value was read from a picture (FR-36). */
+  readFields: string[];
+};
 
-const OFFER_FIELDS = ["agentName", "licenceNumber", "phone", "officeCity", "destinationCountry", "jobTitle", "promisedSalary", "amountAsked", "paymentRoute", "permissionNumber", "offerType", "district", "offerText"] as const;
+const OFFER_FIELDS = OFFER_FORM_FIELDS;
 
 export async function checkOfferAction(_prev: CheckState, form: FormData): Promise<CheckState> {
   const started = Date.now();
   const values: OfferFormInput = {};
   for (const f of OFFER_FIELDS) values[f] = text(form, f);
+  const uploadIds = form.getAll("uploadId").filter((v): v is string => typeof v === "string");
+  const readFields = text(form, "readFields").split(",").filter((f) => (OFFER_FIELDS as readonly string[]).includes(f));
+  const db = await getDb();
+  const now = new Date();
+  // FR-78: pictures whose keeping time is over are removed whenever a check is asked for.
+  await removeExpiredUploads(db, now).catch((e) => console.error("removing old pictures failed", e));
+  const { owner } = uploadIds.length > 0 ? await currentUploadOwner() : { owner: { key: null, accountId: null } };
   const read = readOfferForm(values);
-  if (!read.ok) return { values, errors: read.errors, result: null, tookMs: null };
+  if (!read.ok) return { values, errors: read.errors, result: null, tookMs: null, uploads: await attachedUploads(db, owner, uploadIds, now), readFields };
+  // FR-36: details read from a picture must be confirmed by the person. Decided here, on the server.
+  const gate = await confirmGate(db, owner, uploadIds, text(form, "confirmRead") === "yes", now);
+  if (!gate.ok) return { values, errors: { confirm: gate.message }, result: null, tookMs: null, uploads: gate.uploads, readFields };
   const { actor } = await currentActor();
-  const result = await checkOffer(await getDb(), actor, read.offer);
-  return { values, errors: {}, result, tookMs: Date.now() - started };
+  const result = await checkOffer(db, actor, read.offer);
+  return { values, errors: {}, result, tookMs: Date.now() - started, uploads: gate.uploads, readFields };
 }
 
 // FR-08 ----------------------------------------------------------------------------

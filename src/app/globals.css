@@ -2,8 +2,8 @@
 
 @theme {
   --color-ink: #0f172a;
-  --color-brand: #0b4f6c;
-  --color-brand-dark: #083b52;
+  --color-brand: #03371b; /* the green of the DepartGuard logo */
+  --color-brand-dark: #02250f; /* hover and active */
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
 }
 
@@ -23,6 +23,13 @@ body { background: #f6f8fa; color: var(--color-ink); }
 .btn:disabled { opacity: 0.6; cursor: default; }
 .btn-plain { background: #fff; color: var(--color-ink); border: 1px solid #94a3b8; }
 .btn-plain:hover { background: #f1f5f9; }
+/* A step that removes something for good. Never the brand green. */
+.btn-delete { background: #b91c1c; }
+.btn-delete:hover { background: #991b1b; }
 .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 0.75rem; padding: 1rem; }
 @media (min-width: 640px) { .card { padding: 1.5rem; } }
 .wrap-anywhere { overflow-wrap: anywhere; }
+
+/* A box whose value was read from an uploaded picture and is not yet confirmed (FR-36). Blue, never the brand green or a verdict colour. */
+.field-read { border: 2px solid #0284c7; background: #f0f9ff; }
+.read-note { color: #075985; font-size: 0.875rem; margin-top: 0.25rem; font-weight: 600; }

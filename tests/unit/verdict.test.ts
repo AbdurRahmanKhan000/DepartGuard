@@ -336,12 +336,12 @@ describe("Verdict (FR-28 to FR-31, FR-77)", () => {
     });
   }
 
-  tc({ id: "UT-VD-09", req: ["FR-29", "FR-32"], level: "Unit", technique: "Use-case / scenario", title: "an offer in which every detail agrees with the official records", input: "the clean offer: licence 41/PWR Valid, name, phone and city agree, permission 5550001 held by 41/PWR, country, job and salary agree, Rs 22,200 to the company's bank account", expected: `"No red flags found"; no reason listed; no check not made; questions and documents shown` }, async (t) => {
+  tc({ id: "UT-VD-09", req: ["FR-29", "FR-32"], level: "Unit", technique: "Use-case / scenario", title: "an offer in which every detail agrees with the official records", input: "the clean offer: licence 41/PWR Valid, name, phone and city agree, permission 5550001 held by 41/PWR, country, job and salary agree, Rs 22,200 to the company's bank account", expected: `"No red flags found"; no reason listed; no check not made except the wording check, because no words of the offer were given (Increment 3, FR-39); questions and documents shown` }, async (t) => {
     const r = await check({});
     t.actual(`${say(r)}; not made ${r.notMade.length}; ${r.verdict?.summary}`);
     expect(r.verdict).toMatchObject({ level: "no_red_flags", label: "No red flags found", decidedBy: "none", points: 0 });
     expect(r.flags).toEqual([]);
-    expect(r.notMade).toEqual([]);
+    expect(r.notMade.map((n) => n.code)).toEqual(["wording.text_not_given"]); // was [] until Increment 3 added the wording check
     expect(r.guidance.questions.length).toBeGreaterThan(0);
   });
 
@@ -467,13 +467,13 @@ describe("Verdict (FR-28 to FR-31, FR-77)", () => {
     t.actual(JSON.stringify(got));
     expect(got).toEqual(["No red flags found", "Caution", "Danger"]);
   });
-  tc({ id: "UT-VD-17", req: ["FR-77"], level: "Unit", technique: "Equivalence partitioning", title: "an offer with only the licence number: every check that could not be made is listed", input: "licence number 41/PWR only; every other field empty", expected: "not made: agent name, phone and office city comparisons, permission number, amount asked, way of paying (6 checks), each saying which detail was missing; the summary says how many" }, async (t) => {
+  tc({ id: "UT-VD-17", req: ["FR-77"], level: "Unit", technique: "Equivalence partitioning", title: "an offer with only the licence number: every check that could not be made is listed", input: "licence number 41/PWR only; every other field empty", expected: "not made: agent name, phone and office city comparisons, permission number, amount asked, way of paying, and (from Increment 3) the words of the offer (7 checks), each saying which detail was missing; the summary says how many" }, async (t) => {
     const r = await runCheck(offer({ licenceNumber: "41/PWR" }), data(), TODAY);
     t.actual(`${r.notMade.map((n) => n.code).join(", ")} | ${r.verdict?.summary}`);
-    expect(r.notMade.map((n) => n.code)).toEqual(["compare.name.not_checked", "compare.phone.not_checked", "compare.city.not_checked", "permission.not_given", "money.amount_not_given", "money.route_not_given"]);
+    expect(r.notMade.map((n) => n.code)).toEqual(["compare.name.not_checked", "compare.phone.not_checked", "compare.city.not_checked", "permission.not_given", "money.amount_not_given", "money.route_not_given", "wording.text_not_given"]);
     for (const n of r.notMade) expect(n.detail).toMatch(/not (entered|given|say)|No /i);
     expect(r.verdict?.level).toBe("no_red_flags");
-    expect(r.verdict?.summary).toContain("6 checks were not made");
+    expect(r.verdict?.summary).toContain("7 checks were not made");
   });
   tc({ id: "UT-VD-18", req: ["FR-77", "FR-29"], level: "Unit", technique: "Equivalence partitioning", title: "a check not made is never counted as a flag", input: "the offer of UT-VD-17", expected: "0 flags, 0 points" }, async (t) => {
     const r = await runCheck(offer({ licenceNumber: "41/PWR" }), data(), TODAY);

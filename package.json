@@ -1,8 +1,8 @@
 {
   "name": "departguard",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "DepartGuard: Overseas Job Fraud Guard. Increment 1: official licence data and agent check.",
+  "description": "DepartGuard: Overseas Job Fraud Guard. Increment 3: official data, agent, permission and money checks, verdict, uploads, wording check, saved cases, evidence pack and complaint drafts.",
   "author": "Abdur Rahman Khan",
   "license": "GPL-3.0-only",
   "scripts": {
@@ -13,6 +13,7 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed-demo": "tsx scripts/seed-demo.ts",
     "admin:create": "tsx scripts/create-admin.ts",
+    "uploads:clean": "tsx scripts/clean-uploads.ts",
     "fixtures:make": "tsx scripts/make-fixtures.ts",
     "test": "vitest run --project unit --project component",
     "test:unit": "vitest run --project unit",
@@ -25,6 +26,7 @@
     "@electric-sql/pglite": "^0.6.1",
     "cheerio": "^1.2.0",
     "next": "^16.5.0",
+    "pdf-lib": "^1.17.1",
     "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

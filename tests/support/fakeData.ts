@@ -4,6 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ForeignJob, GuidanceItem, LegalFee, LegalFeeKind, Licence, Offer, ProtectorOffice, ScoringRule, VerdictSettings } from "@/domain/types";
 import type { OfficialData } from "@/engine/types";
+import type { WarningPhrase } from "@/domain/wording";
+import { SHIPPED_PHRASES } from "./phrases";
 
 export const ZONES = [
   { code: "RWP", name: "Rawalpindi" }, { code: "LHR", name: "Lahore" }, { code: "KAR", name: "Karachi" },
@@ -43,7 +45,7 @@ export function job(over: Partial<ForeignJob> = {}): ForeignJob {
   };
 }
 
-export type FakeExtras = { jobs?: ForeignJob[]; fees?: LegalFee[]; settings?: VerdictSettings; guidance?: GuidanceItem[]; offices?: ProtectorOffice[]; officeByDistrict?: Record<string, string> };
+export type FakeExtras = { jobs?: ForeignJob[]; fees?: LegalFee[]; settings?: VerdictSettings; guidance?: GuidanceItem[]; offices?: ProtectorOffice[]; officeByDistrict?: Record<string, string>; phrases?: WarningPhrase[] };
 
 export const BOTH_SOURCES = [{ source: "licence_list", collectionDate: "2026-12-01" }, { source: "foreign_jobs", collectionDate: "2026-12-01" }];
 
@@ -68,6 +70,7 @@ export function fakeData(licences: Licence[], sourceDates = [{ source: "licence_
         .slice(0, 40)
         .map((x) => x.l),
     sourceDates: async () => sourceDates,
+    warningPhrases: async () => extras.phrases ?? SHIPPED_PHRASES, // Increment 3: the list as shipped, unless a test gives its own
   };
 }
 

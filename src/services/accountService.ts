@@ -1,10 +1,10 @@
-/** Accounts, sessions and roles (FR-08, FR-09, FR-10, FR-73). */
+/** Accounts, sessions and roles (FR-08, FR-09, FR-10, FR-73), and deleting one's own account (FR-79). */
 import { createHash, randomBytes } from "node:crypto";
 import type { Db } from "@/data/db";
 import { parseSignInName, passwordProblem } from "@/domain/signInName";
 import type { Role } from "@/domain/types";
 import { hashPassword, verifyPassword } from "@/lib/password";
-import { requireAccess, type Actor } from "./access";
+import { AccessRefused, requireAccess, type Actor } from "./access";
 
 export type Account = {
   id: number;
@@ -163,4 +163,41 @@ export async function createFirstAdmin(db: Db, input: SignUpInput): Promise<Sign
   const [{ n }] = await db.query<{ n: number }>("select count(*)::int as n from account where role = 'admin'");
   if (n > 0) return { ok: false, errors: { signInName: "An admin account already exists. Roles are now given by an admin inside the system." } };
   return createAccount(db, input, "admin");
+}
+
+// FR-79 Delete one's own account -------------------------------------------------------------------
+
+export const DELETED_ADMIN_NAME = "a deleted admin account";
+export type DeleteAccountResult = { ok: true; cases: number; pictures: number } | { ok: false; problem: "password" | "last_admin" | "gone"; message: string };
+
+/**
+ * Removes the account at once, with its sessions, its saved cases and every picture of the account
+ * (NFR-13: nothing that identifies the person is left). The password is asked for again.
+ * `browserKeyHash` names the pictures this browser uploaded while signed out; they are removed as well.
+ * The records of the official files an admin imported stay, because they are records of official
+ * data, but the admin's sign-in name on them is replaced by fixed words. The last admin account
+ * cannot be deleted, by the same rule that keeps its role (FR-73).
+ */
+export async function deleteAccount(db: Db, actor: Actor, account: Account | null, password: string, browserKeyHash: string | null = null): Promise<DeleteAccountResult> {
+  if (!account) throw new AccessRefused("account.delete");
+  requireAccess(actor, "account.delete");
+  return db.tx(async (tx) => {
+    const [row] = await tx.query<{ id: number; role: Role; password_hash: string }>("select id, role, password_hash from account where id = $1", [account.id]);
+    if (!row) return { ok: false, problem: "gone", message: "This account no longer exists." } as DeleteAccountResult;
+    if (!(await verifyPassword(password ?? "", row.password_hash))) return { ok: false, problem: "password", message: "The password is not right. Nothing was deleted." } as DeleteAccountResult;
+    if (row.role === "admin") {
+      const [{ n }] = await tx.query<{ n: number }>("select count(*)::int as n from account where role = 'admin' and status = 'active'");
+      if (n <= 1) return { ok: false, problem: "last_admin", message: "This is the last admin account, so it cannot be deleted. Give the admin role to another account first. Nothing was deleted." } as DeleteAccountResult;
+    }
+    const [{ cases }] = await tx.query<{ cases: number }>("select count(*)::int as cases from saved_case where account_id = $1", [row.id]);
+    const [{ pictures }] = await tx.query<{ pictures: number }>("select count(*)::int as pictures from offer_upload where account_id = $1 or case_id in (select id from saved_case where account_id = $1)", [row.id]);
+    await tx.query("update import_record set admin_name = $2 where admin_id = $1", [row.id, DELETED_ADMIN_NAME]);
+    await tx.query("delete from session where account_id = $1", [row.id]);
+    await tx.query("delete from saved_case where account_id = $1", [row.id]); // its pictures go with each case
+    await tx.query("delete from offer_upload where account_id = $1", [row.id]);
+    // Pictures this browser uploaded before signing in, not yet part of any case, go too.
+    if (browserKeyHash) await tx.query("delete from offer_upload where account_id is null and case_id is null and owner_key_hash = $1", [browserKeyHash]);
+    await tx.query("delete from account where id = $1", [row.id]);
+    return { ok: true, cases, pictures } as DeleteAccountResult;
+  });
 }
