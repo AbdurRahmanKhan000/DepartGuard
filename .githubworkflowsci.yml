@@ -1,0 +1,36 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit and component tests
+        run: npm test
+      - name: Measured checks at service level
+        run: npm run test:nfr
+      - name: Build
+        run: npm run build
+      - name: Install the test browser
+        run: npx playwright install --with-deps chromium
+      - name: System and acceptance tests
+        run: npm run test:system
+      - name: Keep the test records
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-records
+          path: reports/
+          if-no-files-found: ignore
