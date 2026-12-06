@@ -15,6 +15,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - name: Type check
         run: npm run typecheck
       - name: Unit and component tests
